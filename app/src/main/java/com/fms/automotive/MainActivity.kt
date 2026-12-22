@@ -2,6 +2,7 @@ package com.fms.automotive
 
 import android.content.Intent
 import android.os.Bundle
+import android.util.Log
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -28,17 +29,35 @@ import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import coil.compose.AsyncImage
+import com.fms.automotive.data.Cupon
+import com.fms.automotive.data.CuponesRepository
+import com.google.firebase.FirebaseApp
+import com.google.firebase.firestore.FirebaseFirestoreException
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        try {
+            if (FirebaseApp.getApps(this).isEmpty()) {
+                val app = FirebaseApp.initializeApp(this)
+                if (app == null) {
+                    Log.w("MainActivity", "FirebaseApp.initializeApp devolvió null (falta app/google-services.json).")
+                }
+            }
+        } catch (e: Exception) {
+            Log.e("MainActivity", "Error inicializando FirebaseApp: ${e.message}", e)
+        }
         enableEdgeToEdge()
         setContent {
             FmsClientApp(
@@ -135,7 +154,40 @@ fun FmsClientApp(
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun HomeScreen() {
-    val pagerState = rememberPagerState(pageCount = { 3 })
+    val repository = remember { CuponesRepository() }
+    var cupones by remember { mutableStateOf<List<Cupon>>(emptyList()) }
+    var isLoadingCupones by remember { mutableStateOf(true) }
+    var cuponesError by remember { mutableStateOf<String?>(null) }
+    var retryKey by remember { mutableIntStateOf(0) }
+
+    LaunchedEffect(retryKey) {
+        isLoadingCupones = true
+        cuponesError = null
+        try {
+            repository.observeCuponesActivos().collect { result ->
+                isLoadingCupones = false
+                result.onSuccess { liveCupones ->
+                    cuponesError = null
+                    cupones = liveCupones
+                }.onFailure { error ->
+                    val detail = when (error) {
+                        is FirebaseFirestoreException -> "${error.code}: ${error.message}"
+                        else -> error.message ?: "Error al conectar con Firestore"
+                    }
+                    cuponesError = detail
+                    cupones = emptyList()
+                }
+            }
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            cuponesError = e.message ?: "Error inesperado al cargar cupones"
+            cupones = emptyList()
+        } finally {
+            isLoadingCupones = false
+        }
+    }
+
     val scrollState = rememberScrollState()
 
     Column(
@@ -179,7 +231,7 @@ fun HomeScreen() {
                 IconButton(
                     onClick = {},
                     modifier = Modifier
-                        .size(40.dp)
+                        .size(48.dp)
                         .background(Color(0xFFF5F5F7), CircleShape)
                 ) {
                     Icon(
@@ -193,88 +245,114 @@ fun HomeScreen() {
 
         Spacer(modifier = Modifier.height(8.dp))
 
-        // 3. Carrusel de promociones (peek de tarjetas vecinas)
-        HorizontalPager(
-            state = pagerState,
-            contentPadding = PaddingValues(horizontal = 20.dp),
-            pageSpacing = 16.dp,
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(180.dp)
-        ) { page ->
+        // 3. Carrusel de promociones en tiempo real desde Firestore ("cupones", activo == true)
+        if (isLoadingCupones) {
             Box(
                 modifier = Modifier
-                    .fillMaxSize()
-                    .shadow(elevation = 4.dp, shape = RoundedCornerShape(16.dp))
+                    .fillMaxWidth()
+                    .padding(horizontal = 20.dp)
+                    .height(180.dp)
+                    .clip(RoundedCornerShape(16.dp))
+                    .background(Color(0xFF1A1A1A)),
+                contentAlignment = Alignment.Center
+            ) {
+                CircularProgressIndicator(color = Color(0xFFFF6B00))
+            }
+        } else if (cuponesError != null) {
+            Card(
+                shape = RoundedCornerShape(16.dp),
+                colors = CardDefaults.cardColors(containerColor = Color(0xFF1A1A1A)),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 20.dp)
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(16.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Text(
+                        text = "No se pudieron cargar los cupones",
+                        fontSize = 15.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = Color.White,
+                        textAlign = TextAlign.Center
+                    )
+                    Text(
+                        text = cuponesError.orEmpty(),
+                        fontSize = 12.sp,
+                        color = Color(0xFFE0E0E0),
+                        textAlign = TextAlign.Center,
+                        maxLines = 3,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Button(
+                        onClick = { retryKey++ },
+                        colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFFF6B00)),
+                        shape = RoundedCornerShape(10.dp),
+                        modifier = Modifier.heightIn(min = 48.dp)
+                    ) {
+                        Text("Reintentar", fontWeight = FontWeight.Bold, color = Color.White)
+                    }
+                }
+            }
+        } else if (cupones.isEmpty()) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 20.dp)
+                    .height(160.dp)
                     .clip(RoundedCornerShape(16.dp))
                     .background(
                         Brush.linearGradient(
                             colors = listOf(Color(0xFF222222), Color(0xFF111111))
                         )
                     )
-                    .padding(16.dp)
+                    .padding(20.dp),
+                contentAlignment = Alignment.Center
             ) {
-                Column(
-                    modifier = Modifier.fillMaxSize(),
-                    verticalArrangement = Arrangement.SpaceBetween
-                ) {
-                    Text(
-                        text = if (page == 0) "15% en Servicio Mayor" else if (page == 1) "Alineación y Balanceo Gratis" else "Diagnóstico Computarizado 50%",
-                        fontSize = 20.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = Color.White
-                    )
-
-                    // Etiqueta blanca tipo boleto/cinta inferior interna
-                    Surface(
-                        color = Color.White,
-                        shape = RoundedCornerShape(8.dp),
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Box(
-                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Text(
-                                text = buildAnnotatedString {
-                                    append("CUPÓN: ")
-                                    withStyle(
-                                        style = SpanStyle(
-                                            color = Color(0xFFFF6B00),
-                                            fontWeight = FontWeight.Bold
-                                        )
-                                    ) {
-                                        append(if (page == 0) "FMS15" else if (page == 1) "FREEALIN" else "DIAG50")
-                                    }
-                                    append(" | Válido hasta 31 dic 2026")
-                                },
-                                fontSize = 12.sp,
-                                color = Color(0xFF1A1A1A),
-                                fontWeight = FontWeight.Medium
-                            )
-                        }
-                    }
-                }
-            }
-        }
-
-        Spacer(modifier = Modifier.height(12.dp))
-
-        // Indicador de 3 puntos
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.Center
-        ) {
-            repeat(3) { index ->
-                val isSelected = pagerState.currentPage == index
-                Box(
-                    modifier = Modifier
-                        .padding(horizontal = 4.dp)
-                        .height(8.dp)
-                        .width(if (isSelected) 24.dp else 8.dp)
-                        .clip(RoundedCornerShape(4.dp))
-                        .background(if (isSelected) Color(0xFFFF6B00) else Color(0xFFE0E0E0))
+                Text(
+                    text = "Próximamente nuevas promociones FMS",
+                    fontSize = 16.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = Color.White
                 )
+            }
+        } else {
+            val pagerState = rememberPagerState(pageCount = { cupones.size })
+
+            HorizontalPager(
+                state = pagerState,
+                contentPadding = PaddingValues(horizontal = 20.dp),
+                pageSpacing = 16.dp,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(180.dp)
+            ) { page ->
+                val cupon = cupones[page]
+                CuponPromoCard(cupon = cupon)
+            }
+
+            Spacer(modifier = Modifier.height(12.dp))
+
+            // Indicador dinámico de puntos acorde a la cantidad de cupones activos
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.Center
+            ) {
+                repeat(cupones.size) { index ->
+                    val isSelected = pagerState.currentPage == index
+                    Box(
+                        modifier = Modifier
+                            .padding(horizontal = 4.dp)
+                            .height(8.dp)
+                            .width(if (isSelected) 24.dp else 8.dp)
+                            .clip(RoundedCornerShape(4.dp))
+                            .background(if (isSelected) Color(0xFFFF6B00) else Color(0xFFE0E0E0))
+                    )
+                }
             }
         }
 
@@ -380,6 +458,108 @@ fun HomeScreen() {
                                 color = Color(0xFF1A1A1A)
                             )
                         }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun CuponPromoCard(cupon: Cupon) {
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .shadow(elevation = 4.dp, shape = RoundedCornerShape(16.dp))
+            .clip(RoundedCornerShape(16.dp))
+            .background(
+                Brush.linearGradient(
+                    colors = listOf(Color(0xFF222222), Color(0xFF111111))
+                )
+            )
+    ) {
+        if (cupon.imagenUrl.isNotBlank()) {
+            AsyncImage(
+                model = cupon.imagenUrl,
+                contentDescription = cupon.titulo,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxSize()
+            )
+            // Degradado oscuro encima para mantener legible el texto del cupón
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(
+                        Brush.verticalGradient(
+                            colors = listOf(
+                                Color.Black.copy(alpha = 0.55f),
+                                Color.Black.copy(alpha = 0.72f)
+                            )
+                        )
+                    )
+            )
+        }
+
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(16.dp),
+            verticalArrangement = Arrangement.SpaceBetween
+        ) {
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text(
+                    text = cupon.titulo.ifBlank { "Promoción FMS" },
+                    fontSize = 20.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = Color.White,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
+                )
+                if (cupon.descuento.isNotBlank()) {
+                    Text(
+                        text = cupon.descuento,
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = Color(0xFFFF6B00)
+                    )
+                }
+            }
+
+            // Etiqueta blanca tipo boleto/cinta inferior interna
+            if (cupon.codigo.isNotBlank() || cupon.fechaVencimiento.isNotBlank()) {
+                Surface(
+                    color = Color.White,
+                    shape = RoundedCornerShape(8.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Box(
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = buildAnnotatedString {
+                                if (cupon.codigo.isNotBlank()) {
+                                    append("CUPÓN: ")
+                                    withStyle(
+                                        style = SpanStyle(
+                                            color = Color(0xFFFF6B00),
+                                            fontWeight = FontWeight.Bold
+                                        )
+                                    ) {
+                                        append(cupon.codigo)
+                                    }
+                                }
+                                if (cupon.fechaVencimiento.isNotBlank()) {
+                                    if (cupon.codigo.isNotBlank()) append(" | ")
+                                    append("Válido hasta ${cupon.fechaVencimiento}")
+                                }
+                            },
+                            fontSize = 12.sp,
+                            color = Color(0xFF1A1A1A),
+                            fontWeight = FontWeight.Medium,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
                     }
                 }
             }
