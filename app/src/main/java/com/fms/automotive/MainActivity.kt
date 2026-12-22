@@ -30,6 +30,8 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontStyle
@@ -39,10 +41,19 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.credentials.CredentialManager
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil.compose.AsyncImage
+import com.fms.automotive.auth.FmsAdminConfig
+import com.fms.automotive.auth.authStateFlow
+import com.fms.automotive.auth.signOutFullSession
 import com.fms.automotive.data.Cupon
 import com.fms.automotive.data.CuponesRepository
+import com.fms.automotive.ui.AuthScreen
+import com.google.firebase.Firebase
 import com.google.firebase.FirebaseApp
+import com.google.firebase.auth.FirebaseUser
+import com.google.firebase.auth.auth
 import com.google.firebase.firestore.FirebaseFirestoreException
 
 class MainActivity : ComponentActivity() {
@@ -60,9 +71,9 @@ class MainActivity : ComponentActivity() {
         }
         enableEdgeToEdge()
         setContent {
-            FmsClientApp(
+            FmsAppRoot(
                 onOpenWorkshopBandeja = {
-                    // Open legacy XML Bandeja activity or intent if needed, or launch old MainActivity logic
+                    // Open legacy XML Bandeja activity or intent if needed
                 },
                 onOpenWhatsAppConfig = {
                     startActivity(Intent(this, ConfigWhatsAppActivity::class.java))
@@ -73,7 +84,30 @@ class MainActivity : ComponentActivity() {
 }
 
 @Composable
+fun FmsAppRoot(
+    onOpenWorkshopBandeja: () -> Unit,
+    onOpenWhatsAppConfig: () -> Unit
+) {
+    val auth = remember { Firebase.auth }
+    val currentUser by auth.authStateFlow().collectAsStateWithLifecycle(initialValue = auth.currentUser)
+    val user = currentUser
+
+    if (user == null) {
+        AuthScreen(onAuthSuccess = {})
+    } else {
+        key(user.uid) {
+            FmsClientApp(
+                currentUser = user,
+                onOpenWorkshopBandeja = onOpenWorkshopBandeja,
+                onOpenWhatsAppConfig = onOpenWhatsAppConfig
+            )
+        }
+    }
+}
+
+@Composable
 fun FmsClientApp(
+    currentUser: FirebaseUser,
     onOpenWorkshopBandeja: () -> Unit,
     onOpenWhatsAppConfig: () -> Unit
 ) {
@@ -142,10 +176,13 @@ fun FmsClientApp(
     ) { innerPadding ->
         Box(modifier = Modifier.padding(innerPadding)) {
             when (selectedTab) {
-                0 -> HomeScreen()
+                0 -> HomeScreen(currentUserId = currentUser.uid)
                 1 -> ServicesScreen()
                 2 -> AppointmentsScreen()
-                3 -> ProfileScreen(onOpenWhatsAppConfig = onOpenWhatsAppConfig)
+                3 -> ProfileScreen(
+                    currentUser = currentUser,
+                    onOpenWhatsAppConfig = onOpenWhatsAppConfig
+                )
             }
         }
     }
@@ -153,14 +190,17 @@ fun FmsClientApp(
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-fun HomeScreen() {
-    val repository = remember { CuponesRepository() }
+fun HomeScreen(currentUserId: String) {
+    val context = LocalContext.current
+    val repository = remember(context, currentUserId) {
+        CuponesRepository(context.applicationContext)
+    }
     var cupones by remember { mutableStateOf<List<Cupon>>(emptyList()) }
     var isLoadingCupones by remember { mutableStateOf(true) }
     var cuponesError by remember { mutableStateOf<String?>(null) }
     var retryKey by remember { mutableIntStateOf(0) }
 
-    LaunchedEffect(retryKey) {
+    LaunchedEffect(currentUserId, retryKey) {
         isLoadingCupones = true
         cuponesError = null
         try {
@@ -620,7 +660,18 @@ fun AppointmentsScreen() {
 }
 
 @Composable
-fun ProfileScreen(onOpenWhatsAppConfig: () -> Unit) {
+fun ProfileScreen(
+    currentUser: FirebaseUser,
+    onOpenWhatsAppConfig: () -> Unit
+) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val credentialManager = remember(context) { CredentialManager.create(context) }
+    var isSigningOut by remember { mutableStateOf(false) }
+    val isAdmin = remember(currentUser.uid, currentUser.email, currentUser.isEmailVerified) {
+        FmsAdminConfig.isAdmin(currentUser)
+    }
+
     Column(
         modifier = Modifier
             .fillMaxSize()
@@ -635,14 +686,68 @@ fun ProfileScreen(onOpenWhatsAppConfig: () -> Unit) {
             fontWeight = FontWeight.Bold,
             color = Color(0xFF1A1A1A)
         )
-        Spacer(modifier = Modifier.height(24.dp))
-        Button(
-            onClick = onOpenWhatsAppConfig,
-            colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFFF6B00)),
+        Spacer(modifier = Modifier.height(8.dp))
+        Text(
+            text = currentUser.email ?: currentUser.displayName.orEmpty(),
+            fontSize = 14.sp,
+            color = Color(0xFF757575),
+            textAlign = TextAlign.Center
+        )
+        if (isAdmin) {
+            Spacer(modifier = Modifier.height(8.dp))
+            Surface(
+                color = Color(0xFFFF6B00).copy(alpha = 0.12f),
+                shape = RoundedCornerShape(8.dp)
+            ) {
+                Text(
+                    text = "Administrador FMS",
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = Color(0xFFFF6B00),
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp)
+                )
+            }
+            Spacer(modifier = Modifier.height(24.dp))
+            Button(
+                onClick = onOpenWhatsAppConfig,
+                colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFFF6B00)),
+                shape = RoundedCornerShape(12.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(50.dp)
+                    .testTag("open_whatsapp_config_button")
+            ) {
+                Text("Configurar WhatsApp / Taller", fontSize = 15.sp, fontWeight = FontWeight.Bold)
+            }
+        }
+        Spacer(modifier = Modifier.height(16.dp))
+        OutlinedButton(
+            onClick = {
+                isSigningOut = true
+                signOutFullSession(
+                    context = context,
+                    credentialManager = credentialManager,
+                    scope = scope,
+                    onSignOutComplete = { isSigningOut = false }
+                )
+            },
+            enabled = !isSigningOut,
             shape = RoundedCornerShape(12.dp),
-            modifier = Modifier.fillMaxWidth().height(50.dp)
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(50.dp)
+                .testTag("sign_out_button")
         ) {
-            Text("Configurar WhatsApp / Taller", fontSize = 15.sp, fontWeight = FontWeight.Bold)
+            if (isSigningOut) {
+                CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp)
+            } else {
+                Text(
+                    text = "Cerrar sesión",
+                    fontSize = 15.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = Color(0xFF1A1A1A)
+                )
+            }
         }
     }
 }

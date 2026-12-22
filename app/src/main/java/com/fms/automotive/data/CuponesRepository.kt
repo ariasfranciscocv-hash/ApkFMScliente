@@ -1,7 +1,10 @@
 package com.fms.automotive.data
 
+import android.content.Context
 import android.util.Log
-import com.google.firebase.FirebaseApp
+import com.fms.automotive.R
+import com.google.firebase.Firebase
+import com.google.firebase.auth.auth
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.FirebaseFirestoreException
 import com.google.firebase.firestore.ListenerRegistration
@@ -15,7 +18,13 @@ import kotlinx.coroutines.tasks.await
  * Repositorio para lectura en tiempo real y escritura de la colección exacta "cupones"
  * compatible con FMS Taller y FMS Cliente.
  */
-class CuponesRepository {
+class CuponesRepository(private val db: FirebaseFirestore) {
+
+    constructor(context: Context) : this(
+        FirebaseFirestore.getInstance(
+            context.applicationContext.getString(R.string.firestore_database_id)
+        )
+    )
 
     companion object {
         private const val TAG = "CuponesRepository"
@@ -27,20 +36,22 @@ class CuponesRepository {
      */
     fun observeCuponesActivos(): Flow<Result<List<Cupon>>> = callbackFlow {
         var registration: ListenerRegistration? = null
+        val path = Cupon.COLLECTION_CUPONES
         try {
-            // Verifica que Firebase esté inicializado (requiere app/google-services.json válido)
-            FirebaseApp.getInstance()
-            val db = FirebaseFirestore.getInstance()
+            val uid = Firebase.auth.currentUser?.uid
+            if (uid.isNullOrBlank()) {
+                trySend(Result.failure(IllegalStateException("Debes iniciar sesión para consultar cupones.")))
+                awaitClose { registration?.remove() }
+                return@callbackFlow
+            }
+
             registration = db.collection(Cupon.COLLECTION_CUPONES)
                 .whereEqualTo(Cupon.FIELD_ACTIVO, true)
                 .addSnapshotListener { snapshot, error ->
                     if (error != null) {
-                        Log.e(
-                            TAG,
-                            "Error Firestore leyendo '${Cupon.COLLECTION_CUPONES}': " +
-                                "${error.code} - ${error.message}",
-                            error
-                        )
+                        if (Firebase.auth.currentUser?.uid == uid) {
+                            handleFirestoreError(error, OperationType.LIST, path)
+                        }
                         trySend(Result.failure(error))
                         return@addSnapshotListener
                     }
@@ -63,8 +74,7 @@ class CuponesRepository {
             registration?.remove()
             throw e
         } catch (e: Exception) {
-            val code = (e as? FirebaseFirestoreException)?.code?.name ?: "UNAVAILABLE"
-            Log.e(TAG, "No se pudo iniciar listener de '${Cupon.COLLECTION_CUPONES}': $code - ${e.message}", e)
+            handleFirestoreError(e, OperationType.LIST, path)
             trySend(Result.failure(e))
         }
 
@@ -75,11 +85,21 @@ class CuponesRepository {
 
     /**
      * Escritura de referencia con los campos exactos del ecosistema FMS (Taller / Cliente).
-     * Devuelve mensaje de éxito o error con code y message.
+     * Devuelve id del documento creado/actualizado o error con code y message.
      */
     suspend fun guardarCupon(cupon: Cupon): Result<String> {
+        val docPath = if (cupon.id.isNotBlank()) {
+            "${Cupon.COLLECTION_CUPONES}/${cupon.id}"
+        } else {
+            Cupon.COLLECTION_CUPONES
+        }
         return try {
-            val db = FirebaseFirestore.getInstance()
+            val uid = Firebase.auth.currentUser?.uid
+                ?: return Result.failure(IllegalStateException("Debes iniciar sesión para guardar cupones."))
+            if (uid.isBlank()) {
+                return Result.failure(IllegalStateException("Sesión inválida."))
+            }
+
             val payload = cupon.toFirestoreMap()
             val docRef = if (cupon.id.isNotBlank()) {
                 val ref = db.collection(Cupon.COLLECTION_CUPONES).document(cupon.id)
@@ -92,12 +112,12 @@ class CuponesRepository {
         } catch (e: CancellationException) {
             throw e
         } catch (e: FirebaseFirestoreException) {
+            handleFirestoreError(e, OperationType.WRITE, docPath)
             val detalle = "${e.code}: ${e.message}"
-            Log.e(TAG, "Error Firestore al guardar cupón: $detalle", e)
             Result.failure(Exception(detalle, e))
         } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.WRITE, docPath)
             val detalle = "ERROR: ${e.message ?: "Error desconocido"}"
-            Log.e(TAG, "Error al guardar cupón: $detalle", e)
             Result.failure(Exception(detalle, e))
         } finally {
             // Bloque finally garantizado para evitar estados de carga infinitos en la UI.

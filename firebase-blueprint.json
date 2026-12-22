@@ -1,0 +1,155 @@
+{
+  "entities": {
+    "Cupon": {
+      "title": "Cupón Promocional FMS",
+      "description": "Cupón promocional compartido entre FMS Taller y FMS Cliente.",
+      "type": "object",
+      "properties": {
+        "titulo": {
+          "type": "string",
+          "description": "Título o descripción corta de la promoción (1 a 120 caracteres)."
+        },
+        "descuento": {
+          "type": "string",
+          "description": "Valor del descuento, p. ej. 15% o 100% (0 a 60 caracteres)."
+        },
+        "codigo": {
+          "type": "string",
+          "description": "Código único del cupón en mayúsculas (0 a 40 caracteres)."
+        },
+        "imagenUrl": {
+          "type": "string",
+          "description": "URL pública de la imagen promocional o cadena vacía (0 a 500 caracteres)."
+        },
+        "activo": {
+          "type": "boolean",
+          "description": "true para cupones visibles al cliente, false para ocultarlos."
+        },
+        "fechaCreacion": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Timestamp de creación asignado mediante FieldValue.serverTimestamp()."
+        },
+        "fechaVencimiento": {
+          "type": "string",
+          "description": "Opcional. Fecha límite de vigencia como cadena (America/Mexico_City) o Timestamp."
+        }
+      },
+      "required": [
+        "titulo",
+        "descuento",
+        "codigo",
+        "imagenUrl",
+        "activo",
+        "fechaCreacion"
+      ]
+    },
+    "Solicitud": {
+      "title": "Solicitud de Cotización o Diagnóstico",
+      "description": "Solicitud enviada por el cliente desde la app móvil.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "UID del usuario autenticado propietario de la solicitud."
+        },
+        "folio": {
+          "type": "string",
+          "description": "Folio único igual al ID del documento (p. ej. FMS-123456)."
+        },
+        "tipo": {
+          "type": "string",
+          "enum": ["cotizacion", "diagnostico"],
+          "description": "Tipo de solicitud enviada."
+        },
+        "cliente": {
+          "type": "string",
+          "description": "Nombre del cliente."
+        },
+        "telefono": {
+          "type": "string",
+          "description": "Teléfono de contacto del cliente."
+        },
+        "vehiculo": {
+          "type": "string",
+          "description": "Descripción del vehículo seleccionado."
+        },
+        "items": {
+          "type": "array",
+          "description": "Opcional. Lista acotada (máximo 50) de conceptos para cotización."
+        },
+        "sistemaAfectado": {
+          "type": "string",
+          "description": "Opcional. Sistema afectado en una solicitud de diagnóstico."
+        },
+        "cuandoOcurre": {
+          "type": "string",
+          "description": "Opcional. Cuándo ocurre la falla reportada."
+        },
+        "descripcion": {
+          "type": "string",
+          "description": "Opcional. Descripción libre de la falla."
+        },
+        "fecha": {
+          "type": "string",
+          "description": "Fecha formateada en zona horaria America/Mexico_City."
+        },
+        "timestamp": {
+          "type": "integer",
+          "description": "Marca temporal en milisegundos de compatibilidad."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Timestamp de creación asignado mediante FieldValue.serverTimestamp()."
+        }
+      },
+      "required": [
+        "userId",
+        "folio",
+        "tipo",
+        "cliente",
+        "telefono",
+        "vehiculo",
+        "fecha",
+        "timestamp",
+        "createdAt"
+      ]
+    },
+    "Configuracion": {
+      "title": "Configuración del Taller",
+      "description": "Parámetros operativos del taller, como el número activo de WhatsApp.",
+      "type": "object",
+      "properties": {
+        "numeroActivo": {
+          "type": "string",
+          "description": "Número telefónico activo de WhatsApp con código de país."
+        },
+        "nombreActivo": {
+          "type": "string",
+          "description": "Opcional. Nombre visible del contacto o sucursal activa."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Opcional. Timestamp de última actualización mediante FieldValue.serverTimestamp()."
+        }
+      },
+      "required": ["numeroActivo"]
+    }
+  },
+  "firestore": {
+    "/cupones/{cuponId}": {
+      "schema": { "$ref": "#/entities/Cupon" },
+      "description": "Catálogo de cupones promocionales compartidos entre FMS Taller y FMS Cliente."
+    },
+    "/solicitudes/{solicitudId}": {
+      "schema": { "$ref": "#/entities/Solicitud" },
+      "description": "Solicitudes de cotización y diagnóstico aisladas por propietario y visibles para administradores."
+    },
+    "/configuracion/{configId}": {
+      "schema": { "$ref": "#/entities/Configuracion" },
+      "description": "Configuración operativa del taller (p. ej. configuracion/whatsapp)."
+    }
+  }
+}

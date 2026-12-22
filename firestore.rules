@@ -1,0 +1,152 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // 1. Global Safety Net (Default Deny)
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // 2. Hardened Global Helpers
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    // Administradores fijos del proyecto FMS Automotive Solutions.
+    // Los correos requieren email_verified == true para evitar suplantación.
+    function isAdmin() {
+      return isSignedIn() && (
+        request.auth.uid == '7aFXbgvVxbXXusy6vRWcnl1otSa2' ||
+        request.auth.uid == 'VWxKPykS4jQfQvgYxhnxy9n8ciu1' ||
+        (
+          'email_verified' in request.auth.token &&
+          request.auth.token.email_verified == true &&
+          'email' in request.auth.token &&
+          (
+            request.auth.token.email == 'arias.francisco.cv@gmail.com' ||
+            request.auth.token.email == 'aenriquezcampod@gmail.com'
+          )
+        )
+      );
+    }
+
+    // 3. Entity Validation Helpers
+    function isValidCupon(data) {
+      return data.titulo is string && data.titulo.size() >= 1 && data.titulo.size() <= 120 &&
+             data.descuento is string && data.descuento.size() <= 60 &&
+             data.codigo is string && data.codigo.size() <= 40 &&
+             data.imagenUrl is string && data.imagenUrl.size() <= 500 &&
+             data.activo is bool &&
+             data.fechaCreacion is timestamp && data.fechaCreacion <= request.time &&
+             (
+               !('fechaVencimiento' in data) ||
+               data.fechaVencimiento == null ||
+               (data.fechaVencimiento is string && data.fechaVencimiento.size() <= 60) ||
+               (data.fechaVencimiento is timestamp)
+             );
+    }
+
+    function isValidSolicitud(data) {
+      return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+             data.folio is string && data.folio.size() >= 1 && data.folio.size() <= 128 &&
+             data.tipo in ['cotizacion', 'diagnostico'] &&
+             data.cliente is string && data.cliente.size() >= 1 && data.cliente.size() <= 120 &&
+             data.telefono is string && data.telefono.size() >= 1 && data.telefono.size() <= 30 &&
+             data.vehiculo is string && data.vehiculo.size() >= 1 && data.vehiculo.size() <= 300 &&
+             data.fecha is string && data.fecha.size() >= 1 && data.fecha.size() <= 40 &&
+             data.timestamp is int && data.timestamp > 0 &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             (!('items' in data) || (data.items is list && data.items.size() <= 50 && (data.items.size() == 0 || data.items[0] is map))) &&
+             (!('sistemaAfectado' in data) || (data.sistemaAfectado is string && data.sistemaAfectado.size() <= 120)) &&
+             (!('cuandoOcurre' in data) || (data.cuandoOcurre is string && data.cuandoOcurre.size() <= 120)) &&
+             (!('descripcion' in data) || (data.descripcion is string && data.descripcion.size() <= 1000));
+    }
+
+    function isValidConfiguracion(data) {
+      return data.numeroActivo is string && data.numeroActivo.size() >= 1 && data.numeroActivo.size() <= 30 &&
+             (!('nombreActivo' in data) || (data.nombreActivo is string && data.nombreActivo.size() <= 100)) &&
+             (!('updatedAt' in data) || (data.updatedAt is timestamp && data.updatedAt <= request.time));
+    }
+
+    // 4. Collection: cupones (esquema compartido FMS Taller / FMS Cliente)
+    match /cupones/{cuponId} {
+      allow get: if isValidId(cuponId) && (isAdmin() || (isSignedIn() && existing().activo == true));
+      allow list: if isAdmin() || (isSignedIn() && existing().activo == true);
+
+      allow create: if isSignedIn() &&
+                       isAdmin() &&
+                       isValidId(cuponId) &&
+                       incoming().keys().hasAll(['titulo', 'descuento', 'codigo', 'imagenUrl', 'activo', 'fechaCreacion']) &&
+                       incoming().keys().hasOnly(['titulo', 'descuento', 'codigo', 'imagenUrl', 'activo', 'fechaCreacion', 'fechaVencimiento']) &&
+                       isValidCupon(incoming());
+
+      allow update: if isSignedIn() &&
+                       isValidId(cuponId) &&
+                       isValidCupon(incoming()) &&
+                       isAdmin() &&
+                       incoming().fechaCreacion == existing().fechaCreacion &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['titulo', 'descuento', 'codigo', 'imagenUrl', 'activo', 'fechaVencimiento']);
+
+      allow delete: if isSignedIn() && isValidId(cuponId) && isAdmin();
+    }
+
+    // 5. Collection: solicitudes (cotizaciones y diagnósticos)
+    match /solicitudes/{solicitudId} {
+      allow get: if isValidId(solicitudId) && (isAdmin() || (isSignedIn() && existing().userId == request.auth.uid));
+      allow list: if isAdmin() || (isSignedIn() && existing().userId == request.auth.uid);
+
+      allow create: if isSignedIn() &&
+                       isValidId(solicitudId) &&
+                       incoming().userId == request.auth.uid &&
+                       incoming().folio == solicitudId &&
+                       incoming().keys().hasAll(['userId', 'folio', 'tipo', 'cliente', 'telefono', 'vehiculo', 'fecha', 'timestamp', 'createdAt']) &&
+                       incoming().keys().hasOnly(['userId', 'folio', 'tipo', 'cliente', 'telefono', 'vehiculo', 'items', 'sistemaAfectado', 'cuandoOcurre', 'descripcion', 'fecha', 'timestamp', 'createdAt']) &&
+                       isValidSolicitud(incoming());
+
+      allow update: if isSignedIn() &&
+                       isValidId(solicitudId) &&
+                       isValidSolicitud(incoming()) &&
+                       isAdmin() &&
+                       incoming().userId == existing().userId &&
+                       incoming().folio == existing().folio &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['tipo', 'cliente', 'telefono', 'vehiculo', 'items', 'sistemaAfectado', 'cuandoOcurre', 'descripcion', 'fecha', 'timestamp']);
+
+      allow delete: if isSignedIn() && isValidId(solicitudId) && isAdmin();
+    }
+
+    // 6. Collection: configuracion (ej. configuracion/whatsapp)
+    match /configuracion/{configId} {
+      allow get: if isSignedIn() && isValidId(configId);
+      allow list: if isAdmin();
+
+      allow create: if isSignedIn() &&
+                       isAdmin() &&
+                       isValidId(configId) &&
+                       incoming().keys().hasAll(['numeroActivo']) &&
+                       incoming().keys().hasOnly(['numeroActivo', 'nombreActivo', 'updatedAt']) &&
+                       isValidConfiguracion(incoming());
+
+      allow update: if isSignedIn() &&
+                       isValidId(configId) &&
+                       isValidConfiguracion(incoming()) &&
+                       isAdmin() &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['numeroActivo', 'nombreActivo', 'updatedAt']);
+
+      allow delete: if isSignedIn() && isValidId(configId) && isAdmin();
+    }
+  }
+}

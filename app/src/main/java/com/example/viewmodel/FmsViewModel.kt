@@ -9,7 +9,14 @@ import com.example.data.QuoteItem
 import com.example.data.RequestRecord
 import com.example.data.UserProfile
 import com.example.data.Vehicle
+import com.fms.automotive.R
+import com.fms.automotive.data.OperationType
+import com.fms.automotive.data.handleFirestoreError
+import com.google.firebase.Firebase
+import com.google.firebase.auth.auth
+import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestore
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -33,8 +40,11 @@ enum class AppScreen {
     SUCCESS_RESULT
 }
 
-class FmsViewModel(application: Application) : AndroidViewModel(application) {
+class FmsViewModel @JvmOverloads constructor(application: Application) : AndroidViewModel(application) {
     private val prefs = application.getSharedPreferences("fms_prefs", Context.MODE_PRIVATE)
+    private val db: FirebaseFirestore by lazy {
+        FirebaseFirestore.getInstance(application.getString(R.string.firestore_database_id))
+    }
 
     private val _currentScreen = MutableStateFlow(AppScreen.IDENTIFICATION)
     val currentScreen: StateFlow<AppScreen> = _currentScreen.asStateFlow()
@@ -139,14 +149,16 @@ class FmsViewModel(application: Application) : AndroidViewModel(application) {
     private fun fetchWhatsAppFromFirestore() {
         viewModelScope.launch {
             try {
-                val db = FirebaseFirestore.getInstance()
+                if (Firebase.auth.currentUser == null) return@launch
                 val doc = db.collection("configuracion").document("whatsapp").get().await()
                 val numero = doc.getString("numeroActivo")
                 if (!numero.isNullOrEmpty()) {
                     _tallerWhatsApp.value = numero
                 }
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
-                // fallback to default
+                handleFirestoreError(e, OperationType.GET, "configuracion/whatsapp")
             } finally {
                 // Ensure no loading lock
             }
@@ -191,8 +203,12 @@ class FmsViewModel(application: Application) : AndroidViewModel(application) {
             _lastRecord.value = record
 
             try {
-                val db = FirebaseFirestore.getInstance()
+                val uid = Firebase.auth.currentUser?.uid
+                if (uid.isNullOrBlank()) {
+                    return@launch
+                }
                 val data = mapOf(
+                    "userId" to uid,
                     "folio" to folio,
                     "tipo" to "cotizacion",
                     "cliente" to user.name,
@@ -200,11 +216,14 @@ class FmsViewModel(application: Application) : AndroidViewModel(application) {
                     "vehiculo" to vInfo,
                     "items" to quoteItems.map { mapOf("cat" to it.category, "pieza" to it.partOrService, "nivel" to it.level, "notas" to it.notes) },
                     "fecha" to nowStr,
-                    "timestamp" to System.currentTimeMillis()
+                    "timestamp" to System.currentTimeMillis(),
+                    "createdAt" to FieldValue.serverTimestamp()
                 )
                 db.collection("solicitudes").document(folio).set(data).await()
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
-                // Handle or log error gracefully
+                handleFirestoreError(e, OperationType.CREATE, "solicitudes/$folio")
             } finally {
                 _isLoading.value = false
                 onComplete(folio)
@@ -244,8 +263,12 @@ class FmsViewModel(application: Application) : AndroidViewModel(application) {
             _lastRecord.value = record
 
             try {
-                val db = FirebaseFirestore.getInstance()
+                val uid = Firebase.auth.currentUser?.uid
+                if (uid.isNullOrBlank()) {
+                    return@launch
+                }
                 val data = mapOf(
+                    "userId" to uid,
                     "folio" to folio,
                     "tipo" to "diagnostico",
                     "cliente" to user.name,
@@ -255,11 +278,14 @@ class FmsViewModel(application: Application) : AndroidViewModel(application) {
                     "cuandoOcurre" to diag.whenOccurs,
                     "descripcion" to diag.description,
                     "fecha" to nowStr,
-                    "timestamp" to System.currentTimeMillis()
+                    "timestamp" to System.currentTimeMillis(),
+                    "createdAt" to FieldValue.serverTimestamp()
                 )
                 db.collection("solicitudes").document(folio).set(data).await()
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
-                // Handle or log error gracefully
+                handleFirestoreError(e, OperationType.CREATE, "solicitudes/$folio")
             } finally {
                 _isLoading.value = false
                 onComplete(folio)
