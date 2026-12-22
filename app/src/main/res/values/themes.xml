@@ -1,18 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
 
-    <style name="Theme.MyApplication" parent="Theme.MaterialComponents.Light.NoActionBar">
-        <item name="colorPrimary">#FF6600</item>
-        <item name="colorPrimaryVariant">#E65C00</item>
-        <item name="colorOnPrimary">@android:color/white</item>
-        <item name="colorSecondary">#111111</item>
-        <item name="colorOnSecondary">@android:color/white</item>
+    <style name="Theme.MyApplication" parent="android:Theme.Material.Light.NoActionBar">
+        <item name="android:colorPrimary">#FF6600</item>
         <item name="android:colorBackground">#F5F5F7</item>
-        <item name="colorSurface">@android:color/white</item>
-        <item name="colorOnSurface">#111111</item>
         <item name="android:statusBarColor">#FF6600</item>
         <item name="android:windowLightStatusBar">false</item>
-        <item name="actionMenuTextColor">@android:color/white</item>
     </style>
 
 </resources>

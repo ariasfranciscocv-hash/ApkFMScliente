@@ -2,9 +2,9 @@ package com.fms.automotive
 
 import android.os.Bundle
 import android.widget.TextView
-import androidx.appcompat.app.AppCompatActivity
+import androidx.activity.ComponentActivity
 
-class OrdenDetailActivity : AppCompatActivity() {
+class OrdenDetailActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         val folio = intent.getStringExtra("FOLIO") ?: intent.data?.lastPathSegment ?: "DESCONOCIDO"
