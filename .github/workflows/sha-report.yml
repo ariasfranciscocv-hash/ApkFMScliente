@@ -23,19 +23,29 @@ jobs:
       - name: Grant execute permission for gradlew
         run: chmod +x gradlew
 
-      - name: Print project debug.keystore fingerprints (if present)
+      - name: Ensure fixed app/debug.keystore exists
         run: |
-          if [ -f debug.keystore ]; then
-            echo "=== debug.keystore (raíz del proyecto) ==="
-            keytool -list -v -keystore debug.keystore -alias androiddebugkey -storepass android -keypass android | grep -E "Alias name:|SHA1:|SHA256:"
-          elif [ -f debug.keystore.base64 ]; then
-            echo "=== debug.keystore.base64 (raíz del proyecto) ==="
-            base64 -d debug.keystore.base64 > /tmp/ai_studio_debug.keystore
-            keytool -list -v -keystore /tmp/ai_studio_debug.keystore -alias androiddebugkey -storepass android -keypass android | grep -E "Alias name:|SHA1:|SHA256:"
-            rm -f /tmp/ai_studio_debug.keystore
+          if [ ! -f app/debug.keystore ]; then
+            echo "app/debug.keystore no encontrado. Generando keystore fijo..."
+            mkdir -p app
+            keytool -genkeypair -v \
+              -keystore app/debug.keystore \
+              -storepass android \
+              -alias androiddebugkey \
+              -keypass android \
+              -keyalg RSA \
+              -keysize 2048 \
+              -validity 10000 \
+              -dname "CN=Android Debug,O=Android,C=US"
           else
-            echo "No se encontró debug.keystore ni debug.keystore.base64 en la raíz."
+            echo "Usando app/debug.keystore existente en el repositorio."
           fi
+
+      - name: Print SHA-1 and SHA-256 fingerprints
+        run: |
+          echo "===== HUELLA SHA-1 ====="
+          keytool -list -v -keystore app/debug.keystore -alias androiddebugkey -storepass android -keypass android | grep -E "SHA1:|SHA256:"
+          echo "========================"
 
       - name: Run Gradle signingReport
         run: |

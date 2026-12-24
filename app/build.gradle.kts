@@ -23,6 +23,15 @@ android {
   }
 
   signingConfigs {
+    getByName("debug") {
+      val fixedDebugKeystore = file("debug.keystore")
+      if (fixedDebugKeystore.exists()) {
+        storeFile = fixedDebugKeystore
+        storePassword = "android"
+        keyAlias = "androiddebugkey"
+        keyPassword = "android"
+      }
+    }
     create("release") {
       val keystorePath = System.getenv("KEYSTORE_PATH") ?: "${rootDir}/my-upload-key.jks"
       storeFile = file(keystorePath)
@@ -40,7 +49,9 @@ android {
       signingConfig = signingConfigs.getByName("release")
     }
     debug {
-      // Sin signingConfig para que Gradle genere y use la firma debug automáticamente
+      if (file("debug.keystore").exists()) {
+        signingConfig = signingConfigs.getByName("debug")
+      }
     }
   }
 
