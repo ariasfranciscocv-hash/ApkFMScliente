@@ -1,0 +1,45 @@
+name: SHA Signing Report
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [ main, master ]
+
+jobs:
+  sha-report:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '17'
+          cache: gradle
+
+      - name: Grant execute permission for gradlew
+        run: chmod +x gradlew
+
+      - name: Print project debug.keystore fingerprints (if present)
+        run: |
+          if [ -f debug.keystore ]; then
+            echo "=== debug.keystore (raíz del proyecto) ==="
+            keytool -list -v -keystore debug.keystore -alias androiddebugkey -storepass android -keypass android | grep -E "Alias name:|SHA1:|SHA256:"
+          elif [ -f debug.keystore.base64 ]; then
+            echo "=== debug.keystore.base64 (raíz del proyecto) ==="
+            base64 -d debug.keystore.base64 > /tmp/ai_studio_debug.keystore
+            keytool -list -v -keystore /tmp/ai_studio_debug.keystore -alias androiddebugkey -storepass android -keypass android | grep -E "Alias name:|SHA1:|SHA256:"
+            rm -f /tmp/ai_studio_debug.keystore
+          else
+            echo "No se encontró debug.keystore ni debug.keystore.base64 en la raíz."
+          fi
+
+      - name: Run Gradle signingReport
+        env:
+          KEYSTORE_PATH: ${{ secrets.KEYSTORE_PATH }}
+          STORE_PASSWORD: ${{ secrets.STORE_PASSWORD }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: ./gradlew signingReport --no-daemon
