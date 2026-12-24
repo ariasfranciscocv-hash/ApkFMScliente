@@ -38,8 +38,12 @@ jobs:
           fi
 
       - name: Run Gradle signingReport
+        run: |
+          if [ -z "${KEYSTORE_PATH:-}" ]; then unset KEYSTORE_PATH; fi
+          if [ -z "${STORE_PASSWORD:-}" ]; then unset STORE_PASSWORD; fi
+          if [ -z "${KEY_PASSWORD:-}" ]; then unset KEY_PASSWORD; fi
+          ./gradlew signingReport --no-daemon
         env:
           KEYSTORE_PATH: ${{ secrets.KEYSTORE_PATH }}
           STORE_PASSWORD: ${{ secrets.STORE_PASSWORD }}
           KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
-        run: ./gradlew signingReport --no-daemon
