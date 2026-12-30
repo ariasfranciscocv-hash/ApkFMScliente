@@ -15,6 +15,14 @@
       },
       "oauth_client": [
         {
+          "client_id": "993753698958-fg397p8ldg6244ig6r3rv9ek3r7f1879.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "FMS.APP",
+            "certificate_hash": "4be5e4328bae7d83e27ac9ba586c53d026b314bc"
+          }
+        },
+        {
           "client_id": "993753698958-g1np6a2tg506bs0f4trh760taps31665.apps.googleusercontent.com",
           "client_type": 1,
           "android_info": {
