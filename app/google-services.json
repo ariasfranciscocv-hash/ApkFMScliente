@@ -92,6 +92,14 @@
           }
         },
         {
+          "client_id": "993753698958-rdgommt88f9rm0fj6d6c8irrr0s3drb2.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "FMS_taller.apk",
+            "certificate_hash": "4be5e4328bae7d83e27ac9ba586c53d026b314bc"
+          }
+        },
+        {
           "client_id": "993753698958-ulnf4fehk6pe5hon12imdrgg2ibsss0d.apps.googleusercontent.com",
           "client_type": 1,
           "android_info": {
@@ -174,6 +182,14 @@
           "android_info": {
             "package_name": "com.fms.automotive",
             "certificate_hash": "8efd07ae9be5d7a6010d5917146a9d82729b26c2"
+          }
+        },
+        {
+          "client_id": "993753698958-tsrf4t7nn2da7ghmuf0nes3i2h722bn3.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "com.fms.automotive",
+            "certificate_hash": "4be5e4328bae7d83e27ac9ba586c53d026b314bc"
           }
         },
         {
