@@ -15,6 +15,14 @@
       },
       "oauth_client": [
         {
+          "client_id": "993753698958-g1np6a2tg506bs0f4trh760taps31665.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "FMS.APP",
+            "certificate_hash": "bd293fac47a04d57f808e31fbec7d530e4653fcf"
+          }
+        },
+        {
           "client_id": "993753698958-ksc66s9tj47qq6ru46m2t9ss13v8a6uf.apps.googleusercontent.com",
           "client_type": 1,
           "android_info": {
@@ -28,6 +36,14 @@
           "android_info": {
             "package_name": "FMS.APP",
             "certificate_hash": "a237c457e056392758aea9523cfbecdc739d53d1"
+          }
+        },
+        {
+          "client_id": "993753698958-tdth3iv4519fufhl53ji9impofu6g61j.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "FMS.APP",
+            "certificate_hash": "10f9b643a402983ea76b5f47a1d6bccfe0d3cef8"
           }
         },
         {
@@ -59,6 +75,14 @@
         }
       },
       "oauth_client": [
+        {
+          "client_id": "993753698958-0s2523nkncvlraeem0437ti8kqkqhg6p.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "FMS_taller.apk",
+            "certificate_hash": "bd293fac47a04d57f808e31fbec7d530e4653fcf"
+          }
+        },
         {
           "client_id": "993753698958-ulnf4fehk6pe5hon12imdrgg2ibsss0d.apps.googleusercontent.com",
           "client_type": 1,
@@ -110,6 +134,14 @@
           "android_info": {
             "package_name": "com.fms.automotive",
             "certificate_hash": "8c16f836e00df0ca65c2ec03645fba95648dce13"
+          }
+        },
+        {
+          "client_id": "993753698958-g1fg0pa7qgkf0pl8dneffqgjpjn598hc.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "com.fms.automotive",
+            "certificate_hash": "bd293fac47a04d57f808e31fbec7d530e4653fcf"
           }
         },
         {
