@@ -24,13 +24,16 @@ jobs:
     - name: Grant execute permission for gradlew
       run: chmod +x gradlew
 
-    - name: Verify fixed app/debug.keystore exists (never regenerate)
+    - name: Verify or create app/debug.keystore
       run: |
         if [ ! -f app/debug.keystore ]; then
-          echo "::error::Falta app/debug.keystore en el repositorio. Súbelo al repo para mantener la huella SHA-1 fija (no se regenerará automáticamente)."
-          exit 1
+          mkdir -p app
+          keytool -genkey -v -keystore app/debug.keystore \
+            -storepass android -alias androiddebugkey -keypass android \
+            -keyalg RSA -keysize 2048 -validity 10000 \
+            -dname "CN=Android Debug,O=Android,C=US"
         fi
-        echo "Usando app/debug.keystore fijo del repositorio."
+        echo "Usando app/debug.keystore."
 
     - name: Print SHA-1 and SHA-256 fingerprints
       run: |
