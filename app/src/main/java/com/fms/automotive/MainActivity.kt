@@ -59,6 +59,8 @@ import com.fms.automotive.ui.NotificationAction
 import com.fms.automotive.ui.NotificationsBottomSheet
 import com.fms.automotive.ui.SecondaryDestination
 import com.fms.automotive.ui.ServicesScreen
+import com.fms.automotive.ui.UserProfileData
+import com.fms.automotive.ui.UserProfileGate
 import com.fms.automotive.ui.VehiclesScreen
 import com.google.firebase.Firebase
 import com.google.firebase.FirebaseApp
@@ -106,11 +108,14 @@ fun FmsAppRoot(
         AuthScreen(onAuthSuccess = {})
     } else {
         key(user.uid) {
-            FmsClientApp(
-                currentUser = user,
-                onOpenWorkshopBandeja = onOpenWorkshopBandeja,
-                onOpenWhatsAppConfig = onOpenWhatsAppConfig
-            )
+            UserProfileGate(currentUser = user) { userProfile ->
+                FmsClientApp(
+                    currentUser = user,
+                    userProfile = userProfile,
+                    onOpenWorkshopBandeja = onOpenWorkshopBandeja,
+                    onOpenWhatsAppConfig = onOpenWhatsAppConfig
+                )
+            }
         }
     }
 }
@@ -118,13 +123,18 @@ fun FmsAppRoot(
 @Composable
 fun FmsClientApp(
     currentUser: FirebaseUser,
+    userProfile: UserProfileData,
     onOpenWorkshopBandeja: () -> Unit,
     onOpenWhatsAppConfig: () -> Unit
 ) {
+    val isAdmin = remember(currentUser.uid, currentUser.email, currentUser.isEmailVerified) {
+        FmsAdminConfig.isAdmin(currentUser)
+    }
     var selectedTab by remember { mutableIntStateOf(0) }
     var secondaryDestination by remember { mutableStateOf(SecondaryDestination.NONE) }
     var selectedServiceTitle by remember { mutableStateOf<String?>(null) }
     var prefilledAppointmentService by remember { mutableStateOf<String?>(null) }
+    var prefilledAppointmentVehicle by remember { mutableStateOf<String?>(null) }
     var showNotificationsSheet by remember { mutableStateOf(false) }
     var notificationsRead by remember { mutableStateOf(false) }
     var liveCupones by remember { mutableStateOf<List<Cupon>>(emptyList()) }
@@ -195,7 +205,8 @@ fun FmsClientApp(
                 SecondaryDestination.VEHICLES -> VehiclesScreen(
                     currentUserId = currentUser.uid,
                     onBack = { secondaryDestination = SecondaryDestination.NONE },
-                    onBookForVehicle = {
+                    onBookForVehicle = { vehicleText ->
+                        prefilledAppointmentVehicle = vehicleText.trim()
                         secondaryDestination = SecondaryDestination.NONE
                         selectedTab = 2
                     }
@@ -203,6 +214,7 @@ fun FmsClientApp(
 
                 SecondaryDestination.HISTORY -> HistoryScreen(
                     currentUserId = currentUser.uid,
+                    isAdmin = isAdmin,
                     onBack = { secondaryDestination = SecondaryDestination.NONE },
                     onScheduleNew = {
                         secondaryDestination = SecondaryDestination.NONE
@@ -260,7 +272,11 @@ fun FmsClientApp(
                     2 -> AppointmentsScreen(
                         currentUser = currentUser,
                         initialService = prefilledAppointmentService,
+                        initialClientName = userProfile.nombre,
+                        initialClientPhone = userProfile.telefono,
+                        initialVehicle = prefilledAppointmentVehicle,
                         onConsumeInitialService = { prefilledAppointmentService = null },
+                        onConsumeInitialVehicle = { prefilledAppointmentVehicle = null },
                         onOpenHistory = {
                             secondaryDestination = SecondaryDestination.HISTORY
                         }
@@ -268,6 +284,7 @@ fun FmsClientApp(
 
                     3 -> ProfileScreen(
                         currentUser = currentUser,
+                        userProfile = userProfile,
                         onOpenWhatsAppConfig = onOpenWhatsAppConfig
                     )
                 }
@@ -339,7 +356,13 @@ fun HomeScreen(
                     onCuponesUpdated(liveCupones)
                 }.onFailure { error ->
                     val detail = when (error) {
-                        is FirebaseFirestoreException -> "${error.code}: ${error.message}"
+                        is FirebaseFirestoreException -> {
+                            if (error.code == FirebaseFirestoreException.Code.PERMISSION_DENIED) {
+                                "Sin permisos para leer los cupones activos (PERMISSION_DENIED). Verifica las reglas de Firestore y tu sesión."
+                            } else {
+                                "${error.code}: ${error.message}"
+                            }
+                        }
                         else -> error.message ?: "Error al conectar con Firestore"
                     }
                     cuponesError = detail
@@ -495,12 +518,24 @@ fun HomeScreen(
                     .padding(20.dp),
                 contentAlignment = Alignment.Center
             ) {
-                Text(
-                    text = "Próximamente nuevas promociones FMS",
-                    fontSize = 16.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = Color.White
-                )
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Text(
+                        text = "No hay cupones activos por ahora",
+                        fontSize = 16.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = Color.White,
+                        textAlign = TextAlign.Center
+                    )
+                    Text(
+                        text = "Cuando FMS Taller active nuevas promociones aparecerán aquí automáticamente.",
+                        fontSize = 12.sp,
+                        color = Color(0xFFE0E0E0),
+                        textAlign = TextAlign.Center
+                    )
+                }
             }
         } else {
             val pagerState = rememberPagerState(pageCount = { cupones.size })
@@ -806,6 +841,7 @@ fun QuickAccessCard(
 @Composable
 fun ProfileScreen(
     currentUser: FirebaseUser,
+    userProfile: UserProfileData,
     onOpenWhatsAppConfig: () -> Unit
 ) {
     val context = LocalContext.current
@@ -832,8 +868,25 @@ fun ProfileScreen(
         )
         Spacer(modifier = Modifier.height(8.dp))
         Text(
-            text = currentUser.email ?: currentUser.displayName.orEmpty(),
-            fontSize = 14.sp,
+            text = userProfile.nombre.ifBlank { currentUser.displayName.orEmpty() },
+            fontSize = 16.sp,
+            fontWeight = FontWeight.SemiBold,
+            color = Color(0xFF1A1A1A),
+            textAlign = TextAlign.Center
+        )
+        if (userProfile.telefono.isNotBlank()) {
+            Spacer(modifier = Modifier.height(4.dp))
+            Text(
+                text = "Tel: ${userProfile.telefono}",
+                fontSize = 14.sp,
+                color = Color(0xFF757575),
+                textAlign = TextAlign.Center
+            )
+        }
+        Spacer(modifier = Modifier.height(4.dp))
+        Text(
+            text = currentUser.email.orEmpty(),
+            fontSize = 13.sp,
             color = Color(0xFF757575),
             textAlign = TextAlign.Center
         )

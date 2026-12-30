@@ -48,9 +48,11 @@ service cloud.firestore {
       return data.titulo is string && data.titulo.size() >= 1 && data.titulo.size() <= 120 &&
              data.descuento is string && data.descuento.size() <= 60 &&
              data.codigo is string && data.codigo.size() <= 40 &&
-             data.imagenUrl is string && data.imagenUrl.size() <= 500 &&
+             data.imagenUrl is string && data.imagenUrl.size() <= 2000 &&
              data.activo is bool &&
              data.fechaCreacion is timestamp && data.fechaCreacion <= request.time &&
+             (!('updatedAt' in data) || (data.updatedAt is timestamp && data.updatedAt <= request.time)) &&
+             (!('userId' in data) || (data.userId is string && data.userId.size() <= 128)) &&
              (
                !('fechaVencimiento' in data) ||
                data.fechaVencimiento == null ||
@@ -59,20 +61,42 @@ service cloud.firestore {
              );
     }
 
-    function isValidSolicitud(data) {
+    function isValidSolicitudCommon(data) {
       return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
              data.folio is string && data.folio.size() >= 1 && data.folio.size() <= 128 &&
              data.tipo in ['cotizacion', 'diagnostico'] &&
-             data.cliente is string && data.cliente.size() >= 1 && data.cliente.size() <= 120 &&
-             data.telefono is string && data.telefono.size() >= 1 && data.telefono.size() <= 30 &&
-             data.vehiculo is string && data.vehiculo.size() >= 1 && data.vehiculo.size() <= 300 &&
              data.fecha is string && data.fecha.size() >= 1 && data.fecha.size() <= 40 &&
              data.timestamp is int && data.timestamp > 0 &&
              data.createdAt is timestamp && data.createdAt <= request.time &&
              (!('items' in data) || (data.items is list && data.items.size() <= 50 && (data.items.size() == 0 || data.items[0] is map))) &&
              (!('sistemaAfectado' in data) || (data.sistemaAfectado is string && data.sistemaAfectado.size() <= 120)) &&
              (!('cuandoOcurre' in data) || (data.cuandoOcurre is string && data.cuandoOcurre.size() <= 120)) &&
-             (!('descripcion' in data) || (data.descripcion is string && data.descripcion.size() <= 1000));
+             (!('descripcion' in data) || (data.descripcion is string && data.descripcion.size() <= 1000)) &&
+             (!('diagnostico' in data) || (data.diagnostico is string && data.diagnostico.size() <= 1000)) &&
+             (!('quoteAmount' in data) || (data.quoteAmount is number && data.quoteAmount >= 0 && data.quoteAmount <= 10000000));
+    }
+
+    function isValidSolicitudCreate(data) {
+      return isValidSolicitudCommon(data) &&
+             data.cliente is string && data.cliente.size() >= 1 && data.cliente.size() <= 120 &&
+             data.telefono is string && data.telefono.size() >= 1 && data.telefono.size() <= 30 &&
+             data.vehiculo is string && data.vehiculo.size() >= 1 && data.vehiculo.size() <= 300;
+    }
+
+    function isValidSolicitudUpdate(data) {
+      return isValidSolicitudCommon(data) &&
+             data.cliente is string && data.cliente.size() <= 120 &&
+             data.telefono is string && data.telefono.size() <= 30 &&
+             data.vehiculo is string && data.vehiculo.size() <= 300;
+    }
+
+    function isValidUserProfile(data) {
+      return data.uid is string && data.uid.size() >= 1 && data.uid.size() <= 128 &&
+             data.nombre is string && data.nombre.size() >= 1 && data.nombre.size() <= 120 &&
+             data.telefono is string && data.telefono.matches('^[0-9]{10}$') &&
+             (!('email' in data) || (data.email is string && data.email.size() <= 200)) &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
     }
 
     function isValidConfiguracion(data) {
@@ -90,7 +114,7 @@ service cloud.firestore {
                        isAdmin() &&
                        isValidId(cuponId) &&
                        incoming().keys().hasAll(['titulo', 'descuento', 'codigo', 'imagenUrl', 'activo', 'fechaCreacion']) &&
-                       incoming().keys().hasOnly(['titulo', 'descuento', 'codigo', 'imagenUrl', 'activo', 'fechaCreacion', 'fechaVencimiento']) &&
+                       incoming().keys().hasOnly(['titulo', 'descuento', 'codigo', 'imagenUrl', 'activo', 'fechaCreacion', 'updatedAt', 'userId', 'fechaVencimiento']) &&
                        isValidCupon(incoming());
 
       allow update: if isSignedIn() &&
@@ -98,7 +122,7 @@ service cloud.firestore {
                        isValidCupon(incoming()) &&
                        isAdmin() &&
                        incoming().fechaCreacion == existing().fechaCreacion &&
-                       incoming().diff(existing()).affectedKeys().hasOnly(['titulo', 'descuento', 'codigo', 'imagenUrl', 'activo', 'fechaVencimiento']);
+                       incoming().diff(existing()).affectedKeys().hasOnly(['titulo', 'descuento', 'codigo', 'imagenUrl', 'activo', 'updatedAt', 'userId', 'fechaVencimiento']);
 
       allow delete: if isSignedIn() && isValidId(cuponId) && isAdmin();
     }
@@ -113,22 +137,46 @@ service cloud.firestore {
                        incoming().userId == request.auth.uid &&
                        incoming().folio == solicitudId &&
                        incoming().keys().hasAll(['userId', 'folio', 'tipo', 'cliente', 'telefono', 'vehiculo', 'fecha', 'timestamp', 'createdAt']) &&
-                       incoming().keys().hasOnly(['userId', 'folio', 'tipo', 'cliente', 'telefono', 'vehiculo', 'items', 'sistemaAfectado', 'cuandoOcurre', 'descripcion', 'fecha', 'timestamp', 'createdAt']) &&
-                       isValidSolicitud(incoming());
+                       incoming().keys().hasOnly(['userId', 'folio', 'tipo', 'cliente', 'telefono', 'vehiculo', 'items', 'sistemaAfectado', 'cuandoOcurre', 'descripcion', 'diagnostico', 'quoteAmount', 'fecha', 'timestamp', 'createdAt']) &&
+                       isValidSolicitudCreate(incoming());
 
       allow update: if isSignedIn() &&
                        isValidId(solicitudId) &&
-                       isValidSolicitud(incoming()) &&
+                       isValidSolicitudUpdate(incoming()) &&
                        isAdmin() &&
                        incoming().userId == existing().userId &&
                        incoming().folio == existing().folio &&
                        incoming().createdAt == existing().createdAt &&
-                       incoming().diff(existing()).affectedKeys().hasOnly(['tipo', 'cliente', 'telefono', 'vehiculo', 'items', 'sistemaAfectado', 'cuandoOcurre', 'descripcion', 'fecha', 'timestamp']);
+                       incoming().diff(existing()).affectedKeys().hasOnly(['tipo', 'cliente', 'telefono', 'vehiculo', 'items', 'sistemaAfectado', 'cuandoOcurre', 'descripcion', 'diagnostico', 'quoteAmount', 'fecha', 'timestamp']);
 
       allow delete: if isSignedIn() && isValidId(solicitudId) && isAdmin();
     }
 
-    // 6. Collection: configuracion (ej. configuracion/whatsapp)
+    // 6. Collection: users (perfiles obligatorios tras Google Sign-In)
+    match /users/{userId} {
+      allow get: if isValidId(userId) && (isAdmin() || (isSignedIn() && request.auth.uid == userId));
+      allow list: if isAdmin();
+
+      allow create: if isSignedIn() &&
+                       isValidId(userId) &&
+                       request.auth.uid == userId &&
+                       incoming().uid == request.auth.uid &&
+                       incoming().keys().hasAll(['uid', 'nombre', 'telefono', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['uid', 'nombre', 'telefono', 'email', 'createdAt', 'updatedAt']) &&
+                       isValidUserProfile(incoming());
+
+      allow update: if isSignedIn() &&
+                       isValidId(userId) &&
+                       request.auth.uid == userId &&
+                       isValidUserProfile(incoming()) &&
+                       incoming().uid == existing().uid &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['nombre', 'telefono', 'email', 'updatedAt']);
+
+      allow delete: if isSignedIn() && isValidId(userId) && isAdmin();
+    }
+
+    // 7. Collection: configuracion (ej. configuracion/whatsapp)
     match /configuracion/{configId} {
       allow get: if isSignedIn() && isValidId(configId);
       allow list: if isAdmin();

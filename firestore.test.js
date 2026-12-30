@@ -193,9 +193,11 @@ test("Client can list active cupones only and cannot read inactive or write cupo
       titulo: "Activo",
       descuento: "15%",
       codigo: "ACT15",
-      imagenUrl: "",
+      imagenUrl: "https://example.com/cupon.jpg",
       activo: true,
       fechaCreacion: created,
+      updatedAt: created,
+      userId: ADMIN_UID_1,
     });
     await db.collection("cupones").doc("inactive_1").set({
       titulo: "Oculto",
@@ -204,13 +206,31 @@ test("Client can list active cupones only and cannot read inactive or write cupo
       imagenUrl: "",
       activo: false,
       fechaCreacion: created,
+      updatedAt: created,
+      userId: ADMIN_UID_1,
     });
   });
 
+  const adminDb = testEnv.authenticatedContext(ADMIN_UID_1).firestore();
+  const createdNow = new Date(Date.now() - 2000);
+  await assertSucceeds(
+    adminDb.collection("cupones").doc("taller_cupon").set({
+      activo: true,
+      codigo: "TALLER10",
+      descuento: "10%",
+      fechaCreacion: createdNow,
+      imagenUrl: "https://example.com/taller.jpg",
+      titulo: "Descuento Taller",
+      updatedAt: createdNow,
+      userId: ADMIN_UID_1,
+    })
+  );
+
   const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
-  // Exact query from CuponesRepository.observeCuponesActivos()
+  // Exact query from CuponesRepository.observeCuponesActivos() (no userId filter!)
   await assertSucceeds(aliceDb.collection("cupones").where("activo", "==", true).get());
   await assertSucceeds(aliceDb.collection("cupones").doc("active_1").get());
+  await assertSucceeds(aliceDb.collection("cupones").doc("taller_cupon").get());
 
   // Unfiltered query and inactive doc read must fail for non-admin
   await assertFails(aliceDb.collection("cupones").get());
@@ -319,3 +339,114 @@ test("Signed-in clients can get configuracion/whatsapp; only admin can list or w
     adminDb.collection("configuracion").doc("whatsapp").update({ numeroActivo: "" })
   );
 });
+
+// --- 5. users (Mandatory Profile After Google Sign-In) ---
+test("Users can manage only their own profile with 10-digit phone; cross-user and list denied", async () => {
+  const unauthDb = testEnv.unauthenticatedContext().firestore();
+  const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
+  const bobDb = testEnv.authenticatedContext(BOB_UID).firestore();
+  const adminDb = testEnv.authenticatedContext(ADMIN_UID_1).firestore();
+  const now = new Date(Date.now() - 2000);
+
+  await assertFails(unauthDb.collection("users").doc(ALICE_UID).get());
+
+  // Invalid phone (not 10 digits) fails
+  await assertFails(
+    aliceDb.collection("users").doc(ALICE_UID).set({
+      uid: ALICE_UID,
+      nombre: "Alice Pérez",
+      telefono: "44212",
+      createdAt: now,
+      updatedAt: now,
+    })
+  );
+
+  // Valid create succeeds
+  await assertSucceeds(
+    aliceDb.collection("users").doc(ALICE_UID).set({
+      uid: ALICE_UID,
+      nombre: "Alice Pérez",
+      telefono: "4421234567",
+      email: "alice@example.com",
+      createdAt: now,
+      updatedAt: now,
+    })
+  );
+
+  // Owner can read and update own profile preserving createdAt
+  await assertSucceeds(aliceDb.collection("users").doc(ALICE_UID).get());
+  await assertSucceeds(
+    aliceDb.collection("users").doc(ALICE_UID).update({
+      nombre: "Alice María Pérez",
+      telefono: "4427654321",
+      updatedAt: new Date(Date.now() - 500),
+    })
+  );
+
+  // Mutating immutable createdAt fails
+  await assertFails(
+    aliceDb.collection("users").doc(ALICE_UID).update({
+      createdAt: new Date(Date.now() - 1000),
+      updatedAt: new Date(Date.now() - 500),
+    })
+  );
+
+  // Cross-user read/write and non-admin list denied
+  await assertFails(bobDb.collection("users").doc(ALICE_UID).get());
+  await assertFails(bobDb.collection("users").doc(ALICE_UID).update({ nombre: "Bob" }));
+  await assertFails(aliceDb.collection("users").get());
+
+  // Admin can get/list/delete
+  await assertSucceeds(adminDb.collection("users").doc(ALICE_UID).get());
+  await assertSucceeds(adminDb.collection("users").get());
+  await assertSucceeds(adminDb.collection("users").doc(ALICE_UID).delete());
+});
+
+// --- 6. solicitudes quote update ---
+test("Admin can save quote with only diagnosis or quoteAmount and optional client fields", async () => {
+  const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
+  const adminDb = testEnv.authenticatedContext(ADMIN_UID_1).firestore();
+  const created = new Date(Date.now() - 3000);
+
+  await assertSucceeds(
+    aliceDb.collection("solicitudes").doc("FMS-777777").set({
+      userId: ALICE_UID,
+      folio: "FMS-777777",
+      tipo: "cotizacion",
+      cliente: "Alice Pérez",
+      telefono: "4421234567",
+      vehiculo: "Nissan Sentra 2022",
+      descripcion: "Servicio de frenos",
+      fecha: "2026-12-30 10:00:00",
+      timestamp: Date.now(),
+      createdAt: created,
+    })
+  );
+
+  // Admin saves quote with blank optional client/vehicle/fault and only quoteAmount + diagnostico
+  await assertSucceeds(
+    adminDb.collection("solicitudes").doc("FMS-777777").update({
+      cliente: "",
+      telefono: "",
+      vehiculo: "",
+      descripcion: "",
+      diagnostico: "Cambio de balatas delanteras",
+      quoteAmount: 2450.5,
+    })
+  );
+
+  // Reject negative quoteAmount
+  await assertFails(
+    adminDb.collection("solicitudes").doc("FMS-777777").update({
+      quoteAmount: -100,
+    })
+  );
+
+  // Non-admin cannot save quote
+  await assertFails(
+    aliceDb.collection("solicitudes").doc("FMS-777777").update({
+      quoteAmount: 0,
+    })
+  );
+});
+

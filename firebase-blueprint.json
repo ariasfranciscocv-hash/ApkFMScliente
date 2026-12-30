@@ -19,7 +19,7 @@
         },
         "imagenUrl": {
           "type": "string",
-          "description": "URL pública de la imagen promocional o cadena vacía (0 a 500 caracteres)."
+          "description": "URL pública de la imagen promocional o cadena vacía (0 a 2000 caracteres)."
         },
         "activo": {
           "type": "boolean",
@@ -29,6 +29,15 @@
           "type": "string",
           "format": "date-time",
           "description": "Timestamp de creación asignado mediante FieldValue.serverTimestamp()."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Opcional. Timestamp de última actualización asignado mediante FieldValue.serverTimestamp()."
+        },
+        "userId": {
+          "type": "string",
+          "description": "Opcional. UID del usuario de FMS Taller que creó o actualizó el cupón."
         },
         "fechaVencimiento": {
           "type": "string",
@@ -90,6 +99,14 @@
           "type": "string",
           "description": "Opcional. Descripción libre de la falla."
         },
+        "diagnostico": {
+          "type": "string",
+          "description": "Opcional. Diagnóstico técnico registrado por el taller al cotizar."
+        },
+        "quoteAmount": {
+          "type": "number",
+          "description": "Opcional. Monto de cotización en MXN registrado por el taller."
+        },
         "fecha": {
           "type": "string",
           "description": "Fecha formateada en zona horaria America/Mexico_City."
@@ -136,9 +153,47 @@
         }
       },
       "required": ["numeroActivo"]
+    },
+    "User": {
+      "title": "Perfil de Usuario FMS",
+      "description": "Perfil obligatorio de cliente/administrador creado tras iniciar sesión con Google.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "description": "UID de Firebase Auth propietario del perfil."
+        },
+        "nombre": {
+          "type": "string",
+          "description": "Nombre completo del usuario (1 a 120 caracteres)."
+        },
+        "telefono": {
+          "type": "string",
+          "description": "Teléfono de contacto de exactamente 10 dígitos numéricos."
+        },
+        "email": {
+          "type": "string",
+          "description": "Opcional. Correo electrónico obtenido de Google Sign-In."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Timestamp de creación asignado mediante FieldValue.serverTimestamp()."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Timestamp de última actualización mediante FieldValue.serverTimestamp()."
+        }
+      },
+      "required": ["uid", "nombre", "telefono", "createdAt", "updatedAt"]
     }
   },
   "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/User" },
+      "description": "Perfiles de usuario aislados estrictamente por propietario y visibles para administradores."
+    },
     "/cupones/{cuponId}": {
       "schema": { "$ref": "#/entities/Cupon" },
       "description": "Catálogo de cupones promocionales compartidos entre FMS Taller y FMS Cliente."

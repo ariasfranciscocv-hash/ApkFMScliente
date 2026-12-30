@@ -37,11 +37,23 @@ data class BranchItem(
 
 data class ClientVehicle(
     val id: String,
+    val vehicleType: String = "",
     val brand: String,
     val model: String,
     val year: String,
     val plates: String,
     val color: String
+)
+
+data class SolicitudQuoteDraft(
+    val folio: String,
+    val clientName: String,
+    val clientPhone: String,
+    val vehicleInfo: String,
+    val faultOrService: String,
+    val tipo: String = "cotizacion",
+    val existingDiagnosis: String = "",
+    val existingQuoteAmount: String = ""
 )
 
 data class NotificationItem(

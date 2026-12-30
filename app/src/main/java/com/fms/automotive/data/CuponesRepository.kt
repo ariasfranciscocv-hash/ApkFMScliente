@@ -65,7 +65,10 @@ class CuponesRepository(private val db: FirebaseFirestore) {
                                 null
                             }
                         }
-                        ?.sortedByDescending { it.fechaCreacion?.seconds ?: 0L }
+                        ?.filter { it.activo }
+                        ?.sortedByDescending {
+                            it.updatedAt?.seconds ?: it.fechaCreacion?.seconds ?: 0L
+                        }
                         ?: emptyList()
 
                     trySend(Result.success(cupones))
@@ -100,7 +103,7 @@ class CuponesRepository(private val db: FirebaseFirestore) {
                 return Result.failure(IllegalStateException("Sesión inválida."))
             }
 
-            val payload = cupon.toFirestoreMap()
+            val payload = cupon.toFirestoreMap(ownerUserId = cupon.userId.ifBlank { uid })
             val docRef = if (cupon.id.isNotBlank()) {
                 val ref = db.collection(Cupon.COLLECTION_CUPONES).document(cupon.id)
                 ref.set(payload).await()

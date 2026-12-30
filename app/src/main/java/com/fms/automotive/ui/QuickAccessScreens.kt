@@ -21,14 +21,17 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Call
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.DirectionsCar
+import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.LocationOn
 import androidx.compose.material.icons.filled.Notifications
@@ -39,10 +42,14 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ExposedDropdownMenuBox
+import androidx.compose.material3.ExposedDropdownMenuDefaults
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.MenuAnchorType
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -66,6 +73,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.data.VehicleDatabase
 import com.fms.automotive.R
 import com.fms.automotive.data.OperationType
 import com.fms.automotive.data.handleFirestoreError
@@ -74,6 +82,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.tasks.await
 import org.json.JSONArray
 import org.json.JSONObject
+import java.util.Locale
 import java.util.UUID
 
 @Composable
@@ -130,6 +139,7 @@ fun VehiclesScreen(
         mutableStateOf(loadVehicles(context, prefsKey))
     }
     var showAddDialog by remember { mutableStateOf(false) }
+    var editingVehicle by remember { mutableStateOf<ClientVehicle?>(null) }
 
     Box(
         modifier = Modifier
@@ -229,11 +239,21 @@ fun VehiclesScreen(
                                             color = Color(0xFF1A1A1A)
                                         )
                                         Text(
-                                            text = listOf(vehicle.year, vehicle.color, vehicle.plates)
+                                            text = listOf(vehicle.vehicleType, vehicle.year, vehicle.color, vehicle.plates)
                                                 .filter { it.isNotBlank() }
                                                 .joinToString(" • "),
                                             fontSize = 13.sp,
                                             color = Color(0xFF757575)
+                                        )
+                                    }
+                                    IconButton(
+                                        onClick = { editingVehicle = vehicle },
+                                        modifier = Modifier.testTag("edit_vehicle_${vehicle.id}")
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Default.Edit,
+                                            contentDescription = "Editar vehículo",
+                                            tint = Color(0xFF757575)
                                         )
                                     }
                                     IconButton(
@@ -285,56 +305,268 @@ fun VehiclesScreen(
         }
     }
 
-    if (showAddDialog) {
-        var brand by remember { mutableStateOf("") }
-        var model by remember { mutableStateOf("") }
-        var year by remember { mutableStateOf("") }
-        var plates by remember { mutableStateOf("") }
-        var color by remember { mutableStateOf("") }
-
-        AlertDialog(
-            onDismissRequest = { showAddDialog = false },
-            containerColor = Color.White,
-            title = { Text("Agregar vehículo", fontWeight = FontWeight.Bold) },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedTextField(value = brand, onValueChange = { brand = it }, label = { Text("Marca *") }, singleLine = true)
-                    OutlinedTextField(value = model, onValueChange = { model = it }, label = { Text("Modelo *") }, singleLine = true)
-                    OutlinedTextField(value = year, onValueChange = { year = it }, label = { Text("Año") }, singleLine = true)
-                    OutlinedTextField(value = plates, onValueChange = { plates = it }, label = { Text("Placas") }, singleLine = true)
-                    OutlinedTextField(value = color, onValueChange = { color = it }, label = { Text("Color") }, singleLine = true)
-                }
+    if (showAddDialog || editingVehicle != null) {
+        VehicleFormDialog(
+            existing = editingVehicle,
+            onDismiss = {
+                showAddDialog = false
+                editingVehicle = null
             },
-            confirmButton = {
-                Button(
-                    onClick = {
-                        if (brand.isNotBlank() && model.isNotBlank()) {
-                            val newVehicle = ClientVehicle(
-                                id = UUID.randomUUID().toString(),
-                                brand = brand.trim(),
-                                model = model.trim(),
-                                year = year.trim(),
-                                plates = plates.trim().uppercase(),
-                                color = color.trim()
-                            )
-                            val updated = vehicles + newVehicle
-                            vehicles = updated
-                            saveVehicles(context, prefsKey, updated)
-                            showAddDialog = false
-                        }
-                    },
-                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFFF6B00))
-                ) {
-                    Text("Guardar", color = Color.White, fontWeight = FontWeight.Bold)
+            onSave = { savedVehicle ->
+                val updated = if (editingVehicle == null) {
+                    vehicles + savedVehicle
+                } else {
+                    vehicles.map { if (it.id == savedVehicle.id) savedVehicle else it }
                 }
-            },
-            dismissButton = {
-                TextButton(onClick = { showAddDialog = false }) {
-                    Text("Cancelar", color = Color(0xFF757575))
-                }
+                vehicles = updated
+                saveVehicles(context, prefsKey, updated)
+                showAddDialog = false
+                editingVehicle = null
             }
         )
     }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun VehicleFormDialog(
+    existing: ClientVehicle?,
+    onDismiss: () -> Unit,
+    onSave: (ClientVehicle) -> Unit
+) {
+    val dbMap = VehicleDatabase.vehicleDbMap
+    val typeOptions = remember { dbMap.keys.toList() }
+
+    val inferredType = remember(existing) {
+        existing?.vehicleType?.takeIf { it in dbMap.keys }
+            ?: existing?.brand?.let { b ->
+                dbMap.entries.firstOrNull { b in it.value.keys }?.key
+            }.orEmpty()
+    }
+
+    var selectedType by remember(existing) { mutableStateOf(inferredType) }
+    var selectedBrand by remember(existing) { mutableStateOf(existing?.brand.orEmpty()) }
+    var selectedModel by remember(existing) { mutableStateOf(existing?.model.orEmpty()) }
+    var year by remember(existing) { mutableStateOf(existing?.year.orEmpty()) }
+    var plates by remember(existing) { mutableStateOf(existing?.plates.orEmpty()) }
+    var color by remember(existing) { mutableStateOf(existing?.color.orEmpty()) }
+    var formError by remember { mutableStateOf<String?>(null) }
+
+    var typeExpanded by remember { mutableStateOf(false) }
+    var brandExpanded by remember { mutableStateOf(false) }
+    var modelExpanded by remember { mutableStateOf(false) }
+
+    val brandOptions = remember(selectedType) {
+        dbMap[selectedType]?.keys?.toList().orEmpty()
+    }
+    val modelOptions = remember(selectedType, selectedBrand) {
+        dbMap[selectedType]?.get(selectedBrand).orEmpty()
+    }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = Color.White,
+        title = {
+            Text(
+                text = if (existing == null) "Agregar vehículo" else "Editar vehículo",
+                fontWeight = FontWeight.Bold
+            )
+        },
+        text = {
+            Column(
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = Modifier.verticalScroll(rememberScrollState())
+            ) {
+                // 1. Tipo de vehículo
+                ExposedDropdownMenuBox(
+                    expanded = typeExpanded,
+                    onExpandedChange = { typeExpanded = !typeExpanded }
+                ) {
+                    OutlinedTextField(
+                        value = selectedType,
+                        onValueChange = {},
+                        readOnly = true,
+                        label = { Text("Tipo *") },
+                        placeholder = { Text("Selecciona el tipo") },
+                        trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = typeExpanded) },
+                        singleLine = true,
+                        modifier = Modifier
+                            .menuAnchor(MenuAnchorType.PrimaryNotEditable)
+                            .fillMaxWidth()
+                            .testTag("vehicle_type_dropdown")
+                    )
+                    ExposedDropdownMenu(
+                        expanded = typeExpanded,
+                        onDismissRequest = { typeExpanded = false }
+                    ) {
+                        typeOptions.forEach { typeOption ->
+                            DropdownMenuItem(
+                                text = { Text(typeOption) },
+                                onClick = {
+                                    if (selectedType != typeOption) {
+                                        selectedType = typeOption
+                                        selectedBrand = ""
+                                        selectedModel = ""
+                                    }
+                                    typeExpanded = false
+                                    formError = null
+                                }
+                            )
+                        }
+                    }
+                }
+
+                // 2. Marca (depende de Tipo)
+                ExposedDropdownMenuBox(
+                    expanded = brandExpanded,
+                    onExpandedChange = {
+                        if (selectedType.isNotBlank()) brandExpanded = !brandExpanded
+                    }
+                ) {
+                    OutlinedTextField(
+                        value = selectedBrand,
+                        onValueChange = {},
+                        readOnly = true,
+                        enabled = selectedType.isNotBlank(),
+                        label = { Text("Marca *") },
+                        placeholder = {
+                            Text(if (selectedType.isBlank()) "Primero elige un tipo" else "Selecciona la marca")
+                        },
+                        trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = brandExpanded) },
+                        singleLine = true,
+                        modifier = Modifier
+                            .menuAnchor(MenuAnchorType.PrimaryNotEditable)
+                            .fillMaxWidth()
+                            .testTag("vehicle_brand_dropdown")
+                    )
+                    ExposedDropdownMenu(
+                        expanded = brandExpanded,
+                        onDismissRequest = { brandExpanded = false }
+                    ) {
+                        brandOptions.forEach { brandOption ->
+                            DropdownMenuItem(
+                                text = { Text(brandOption) },
+                                onClick = {
+                                    if (selectedBrand != brandOption) {
+                                        selectedBrand = brandOption
+                                        selectedModel = ""
+                                    }
+                                    brandExpanded = false
+                                    formError = null
+                                }
+                            )
+                        }
+                    }
+                }
+
+                // 3. Modelo / Variante (depende de Marca)
+                ExposedDropdownMenuBox(
+                    expanded = modelExpanded,
+                    onExpandedChange = {
+                        if (selectedBrand.isNotBlank()) modelExpanded = !modelExpanded
+                    }
+                ) {
+                    OutlinedTextField(
+                        value = selectedModel,
+                        onValueChange = {},
+                        readOnly = true,
+                        enabled = selectedBrand.isNotBlank(),
+                        label = { Text("Modelo / Variante *") },
+                        placeholder = {
+                            Text(if (selectedBrand.isBlank()) "Primero elige una marca" else "Selecciona modelo / variante")
+                        },
+                        trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = modelExpanded) },
+                        singleLine = false,
+                        maxLines = 2,
+                        modifier = Modifier
+                            .menuAnchor(MenuAnchorType.PrimaryNotEditable)
+                            .fillMaxWidth()
+                            .testTag("vehicle_model_dropdown")
+                    )
+                    ExposedDropdownMenu(
+                        expanded = modelExpanded,
+                        onDismissRequest = { modelExpanded = false }
+                    ) {
+                        modelOptions.forEach { modelOption ->
+                            DropdownMenuItem(
+                                text = { Text(modelOption, fontSize = 13.sp) },
+                                onClick = {
+                                    selectedModel = modelOption
+                                    modelExpanded = false
+                                    formError = null
+                                }
+                            )
+                        }
+                    }
+                }
+
+                OutlinedTextField(
+                    value = year,
+                    onValueChange = { if (it.length <= 4) year = it.filter(Char::isDigit) },
+                    label = { Text("Año") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                OutlinedTextField(
+                    value = plates,
+                    onValueChange = { if (it.length <= 12) plates = it },
+                    label = { Text("Placas") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                OutlinedTextField(
+                    value = color,
+                    onValueChange = { if (it.length <= 30) color = it },
+                    label = { Text("Color") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+
+                if (formError != null) {
+                    Text(
+                        text = formError.orEmpty(),
+                        fontSize = 12.sp,
+                        color = Color(0xFF9E3800)
+                    )
+                }
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = {
+                    if (selectedType.isBlank() || selectedBrand.isBlank() || selectedModel.isBlank()) {
+                        formError = "Selecciona tipo, marca y modelo / variante."
+                        return@Button
+                    }
+                    onSave(
+                        ClientVehicle(
+                            id = existing?.id ?: UUID.randomUUID().toString(),
+                            vehicleType = selectedType,
+                            brand = selectedBrand,
+                            model = selectedModel,
+                            year = year.trim(),
+                            plates = plates.trim().uppercase(Locale.ROOT),
+                            color = color.trim()
+                        )
+                    )
+                },
+                colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFFF6B00)),
+                modifier = Modifier
+                    .heightIn(min = 48.dp)
+                    .testTag("save_vehicle_button")
+            ) {
+                Text("Guardar", color = Color.White, fontWeight = FontWeight.Bold)
+            }
+        },
+        dismissButton = {
+            TextButton(
+                onClick = onDismiss,
+                modifier = Modifier.heightIn(min = 48.dp)
+            ) {
+                Text("Cancelar", color = Color(0xFF757575))
+            }
+        }
+    )
 }
 
 private fun loadVehicles(context: Context, key: String): List<ClientVehicle> {
@@ -348,6 +580,7 @@ private fun loadVehicles(context: Context, key: String): List<ClientVehicle> {
                 add(
                     ClientVehicle(
                         id = obj.optString("id"),
+                        vehicleType = obj.optString("vehicleType"),
                         brand = obj.optString("brand"),
                         model = obj.optString("model"),
                         year = obj.optString("year"),
@@ -368,6 +601,7 @@ private fun saveVehicles(context: Context, key: String, vehicles: List<ClientVeh
         arr.put(
             JSONObject().apply {
                 put("id", v.id)
+                put("vehicleType", v.vehicleType)
                 put("brand", v.brand)
                 put("model", v.model)
                 put("year", v.year)
@@ -386,15 +620,31 @@ private fun saveVehicles(context: Context, key: String, vehicles: List<ClientVeh
 private data class HistoryEntry(
     val folio: String,
     val tipo: String,
-    val vehiculo: String,
-    val descripcion: String,
+    val clientName: String,
+    val clientPhone: String,
+    val vehicleInfo: String,
+    val faultOrService: String,
+    val diagnostico: String,
+    val quoteAmount: String,
     val fecha: String,
     val timestamp: Long
-)
+) {
+    fun toQuoteDraft(): SolicitudQuoteDraft = SolicitudQuoteDraft(
+        folio = folio,
+        clientName = clientName,
+        clientPhone = clientPhone,
+        vehicleInfo = vehicleInfo,
+        faultOrService = faultOrService,
+        tipo = tipo,
+        existingDiagnosis = diagnostico,
+        existingQuoteAmount = quoteAmount
+    )
+}
 
 @Composable
 fun HistoryScreen(
     currentUserId: String,
+    isAdmin: Boolean = false,
     onBack: () -> Unit,
     onScheduleNew: () -> Unit
 ) {
@@ -405,26 +655,51 @@ fun HistoryScreen(
     var isLoading by remember { mutableStateOf(true) }
     var errorMessage by remember { mutableStateOf<String?>(null) }
     var retryKey by remember { mutableIntStateOf(0) }
+    var activeQuoteDraft by remember { mutableStateOf<SolicitudQuoteDraft?>(null) }
 
-    LaunchedEffect(currentUserId, retryKey) {
+    LaunchedEffect(currentUserId, isAdmin, retryKey) {
         isLoading = true
         errorMessage = null
         try {
             val db = FirebaseFirestore.getInstance(
                 context.applicationContext.getString(R.string.firestore_database_id)
             )
-            val snapshot = db.collection("solicitudes")
-                .whereEqualTo("userId", currentUserId)
-                .get()
-                .await()
+            val query = if (isAdmin) {
+                db.collection("solicitudes")
+            } else {
+                db.collection("solicitudes").whereEqualTo("userId", currentUserId)
+            }
+            val snapshot = query.get().await()
 
             items = snapshot.documents
                 .map { doc ->
+                    val amountRaw = doc.get("quoteAmount")
+                    val formattedAmount = when (amountRaw) {
+                        is Number -> {
+                            val d = amountRaw.toDouble()
+                            if (d % 1.0 == 0.0) d.toLong().toString() else String.format(Locale.US, "%.2f", d)
+                        }
+                        is String -> amountRaw.trim()
+                        else -> ""
+                    }
+                    val clientName = doc.getString("cliente")?.takeIf { it.isNotBlank() }
+                        ?: doc.getString("clientName").orEmpty()
+                    val clientPhone = doc.getString("telefono")?.takeIf { it.isNotBlank() }
+                        ?: doc.getString("clientPhone").orEmpty()
+                    val vehicleInfo = doc.getString("vehiculo")?.takeIf { it.isNotBlank() }
+                        ?: doc.getString("vehicleInfo").orEmpty()
+                    val faultOrService = doc.getString("descripcion")?.takeIf { it.isNotBlank() }
+                        ?: doc.getString("faultOrService").orEmpty()
+
                     HistoryEntry(
                         folio = doc.getString("folio") ?: doc.id,
                         tipo = doc.getString("tipo") ?: "cotizacion",
-                        vehiculo = doc.getString("vehiculo").orEmpty(),
-                        descripcion = doc.getString("descripcion").orEmpty(),
+                        clientName = clientName,
+                        clientPhone = clientPhone,
+                        vehicleInfo = vehicleInfo,
+                        faultOrService = faultOrService,
+                        diagnostico = doc.getString("diagnostico").orEmpty(),
+                        quoteAmount = formattedAmount,
                         fecha = doc.getString("fecha").orEmpty(),
                         timestamp = (doc.get("timestamp") as? Number)?.toLong() ?: 0L
                     )
@@ -533,10 +808,13 @@ fun HistoryScreen(
                 ) {
                     items(items, key = { it.folio }) { entry ->
                         Card(
+                            onClick = { activeQuoteDraft = entry.toQuoteDraft() },
                             shape = RoundedCornerShape(16.dp),
                             colors = CardDefaults.cardColors(containerColor = Color(0xFFF9F9FB)),
                             elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
-                            modifier = Modifier.fillMaxWidth()
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("history_card_${entry.folio}")
                         ) {
                             Column(modifier = Modifier.padding(16.dp)) {
                                 Row(
@@ -563,29 +841,76 @@ fun HistoryScreen(
                                         )
                                     }
                                 }
-                                if (entry.vehiculo.isNotBlank()) {
+                                if (entry.clientName.isNotBlank()) {
                                     Spacer(modifier = Modifier.height(6.dp))
                                     Text(
-                                        text = entry.vehiculo,
+                                        text = listOf(entry.clientName, entry.clientPhone)
+                                            .filter { it.isNotBlank() }
+                                            .joinToString(" • "),
+                                        fontSize = 13.sp,
+                                        fontWeight = FontWeight.Medium,
+                                        color = Color(0xFF1A1A1A)
+                                    )
+                                }
+                                if (entry.vehicleInfo.isNotBlank()) {
+                                    Spacer(modifier = Modifier.height(4.dp))
+                                    Text(
+                                        text = entry.vehicleInfo,
                                         fontSize = 14.sp,
                                         fontWeight = FontWeight.SemiBold,
                                         color = Color(0xFF1A1A1A)
                                     )
                                 }
-                                if (entry.descripcion.isNotBlank()) {
+                                if (entry.faultOrService.isNotBlank()) {
                                     Spacer(modifier = Modifier.height(4.dp))
                                     Text(
-                                        text = entry.descripcion,
+                                        text = entry.faultOrService,
                                         fontSize = 13.sp,
                                         color = Color(0xFF555555)
                                     )
                                 }
-                                if (entry.fecha.isNotBlank()) {
-                                    Spacer(modifier = Modifier.height(6.dp))
+                                if (entry.diagnostico.isNotBlank() || entry.quoteAmount.isNotBlank()) {
+                                    Spacer(modifier = Modifier.height(8.dp))
+                                    Surface(
+                                        color = Color(0xFFFFF5EE),
+                                        shape = RoundedCornerShape(8.dp),
+                                        modifier = Modifier.fillMaxWidth()
+                                    ) {
+                                        Column(modifier = Modifier.padding(10.dp)) {
+                                            if (entry.quoteAmount.isNotBlank()) {
+                                                Text(
+                                                    text = "Cotización: $${entry.quoteAmount} MXN",
+                                                    fontSize = 13.sp,
+                                                    fontWeight = FontWeight.Bold,
+                                                    color = Color(0xFFFF6B00)
+                                                )
+                                            }
+                                            if (entry.diagnostico.isNotBlank()) {
+                                                Text(
+                                                    text = "Diagnóstico: ${entry.diagnostico}",
+                                                    fontSize = 12.sp,
+                                                    color = Color(0xFF1A1A1A)
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+                                Spacer(modifier = Modifier.height(6.dp))
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
                                     Text(
                                         text = entry.fecha,
                                         fontSize = 11.sp,
                                         color = Color(0xFF757575)
+                                    )
+                                    Text(
+                                        text = if (isAdmin) "Tocar para cotizar" else "Ver detalle",
+                                        fontSize = 12.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = Color(0xFFFF6B00)
                                     )
                                 }
                             }
@@ -594,6 +919,18 @@ fun HistoryScreen(
                 }
             }
         }
+    }
+
+    activeQuoteDraft?.let { draft ->
+        QuoteSolicitudDialog(
+            draft = draft,
+            isAdmin = isAdmin,
+            onDismiss = { activeQuoteDraft = null },
+            onSaved = {
+                activeQuoteDraft = null
+                retryKey++
+            }
+        )
     }
 }
 

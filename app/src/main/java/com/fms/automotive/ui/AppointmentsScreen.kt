@@ -17,6 +17,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
@@ -31,6 +32,7 @@ import androidx.compose.material3.MenuAnchorType
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -66,7 +68,11 @@ import kotlin.random.Random
 fun AppointmentsScreen(
     currentUser: FirebaseUser,
     initialService: String? = null,
+    initialClientName: String = "",
+    initialClientPhone: String = "",
+    initialVehicle: String? = null,
     onConsumeInitialService: () -> Unit = {},
+    onConsumeInitialVehicle: () -> Unit = {},
     onOpenHistory: () -> Unit
 ) {
     val context = LocalContext.current
@@ -75,9 +81,9 @@ fun AppointmentsScreen(
     var selectedService by remember { mutableStateOf(initialService ?: FmsCatalog.SERVICES.first().title) }
     var serviceMenuExpanded by remember { mutableStateOf(false) }
 
-    var clientName by remember { mutableStateOf(currentUser.displayName.orEmpty()) }
-    var phone by remember { mutableStateOf("") }
-    var vehicle by remember { mutableStateOf("") }
+    var clientName by remember { mutableStateOf(initialClientName.ifBlank { currentUser.displayName.orEmpty() }) }
+    var phone by remember { mutableStateOf(initialClientPhone) }
+    var vehicle by remember { mutableStateOf(initialVehicle.orEmpty()) }
     var preferredDate by remember { mutableStateOf("") }
     var couponCode by remember { mutableStateOf("") }
     var notes by remember { mutableStateOf("") }
@@ -91,6 +97,14 @@ fun AppointmentsScreen(
             selectedService = initialService
             createdFolio = null
             onConsumeInitialService()
+        }
+    }
+
+    LaunchedEffect(initialVehicle) {
+        if (!initialVehicle.isNullOrBlank()) {
+            vehicle = initialVehicle
+            createdFolio = null
+            onConsumeInitialVehicle()
         }
     }
 
@@ -382,4 +396,222 @@ fun AppointmentsScreen(
 
         Spacer(modifier = Modifier.height(16.dp))
     }
+}
+
+@Composable
+fun QuoteSolicitudDialog(
+    draft: SolicitudQuoteDraft,
+    isAdmin: Boolean,
+    onDismiss: () -> Unit,
+    onSaved: () -> Unit
+) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+
+    var clientName by remember(draft.folio) { mutableStateOf(draft.clientName) }
+    var clientPhone by remember(draft.folio) { mutableStateOf(draft.clientPhone) }
+    var vehicleInfo by remember(draft.folio) { mutableStateOf(draft.vehicleInfo) }
+    var faultOrService by remember(draft.folio) { mutableStateOf(draft.faultOrService) }
+    var diagnostico by remember(draft.folio) { mutableStateOf(draft.existingDiagnosis) }
+    var quoteAmount by remember(draft.folio) { mutableStateOf(draft.existingQuoteAmount) }
+
+    var isSaving by remember { mutableStateOf(false) }
+    var errorMessage by remember { mutableStateOf<String?>(null) }
+
+    AlertDialog(
+        onDismissRequest = { if (!isSaving) onDismiss() },
+        containerColor = Color.White,
+        title = {
+            Column {
+                Text(
+                    text = if (isAdmin) "Cotizar solicitud" else "Detalle de solicitud",
+                    fontWeight = FontWeight.Bold,
+                    color = Color(0xFF1A1A1A)
+                )
+                Text(
+                    text = draft.folio,
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = Color(0xFFFF6B00)
+                )
+            }
+        },
+        text = {
+            Column(
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = Modifier.verticalScroll(rememberScrollState())
+            ) {
+                OutlinedTextField(
+                    value = clientName,
+                    onValueChange = { if (it.length <= 120) clientName = it },
+                    readOnly = !isAdmin,
+                    label = { Text("Cliente (opcional)") },
+                    singleLine = true,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("quote_client_name_input")
+                )
+                OutlinedTextField(
+                    value = clientPhone,
+                    onValueChange = { if (it.length <= 30) clientPhone = it },
+                    readOnly = !isAdmin,
+                    label = { Text("Teléfono (opcional)") },
+                    singleLine = true,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("quote_client_phone_input")
+                )
+                OutlinedTextField(
+                    value = vehicleInfo,
+                    onValueChange = { if (it.length <= 300) vehicleInfo = it },
+                    readOnly = !isAdmin,
+                    label = { Text("Vehículo (opcional)") },
+                    singleLine = true,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("quote_vehicle_input")
+                )
+                OutlinedTextField(
+                    value = faultOrService,
+                    onValueChange = { if (it.length <= 1000) faultOrService = it },
+                    readOnly = !isAdmin,
+                    label = { Text("Falla o servicio (opcional)") },
+                    maxLines = 3,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("quote_fault_input")
+                )
+                OutlinedTextField(
+                    value = diagnostico,
+                    onValueChange = {
+                        if (it.length <= 1000) {
+                            diagnostico = it
+                            errorMessage = null
+                        }
+                    },
+                    readOnly = !isAdmin,
+                    label = { Text("Diagnóstico") },
+                    placeholder = { Text("Describe el diagnóstico del taller") },
+                    minLines = 2,
+                    maxLines = 4,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("quote_diagnosis_input")
+                )
+                OutlinedTextField(
+                    value = quoteAmount,
+                    onValueChange = { raw ->
+                        val clean = raw.filter { it.isDigit() || it == '.' }
+                        if (clean.count { it == '.' } <= 1 && clean.length <= 12) {
+                            quoteAmount = clean
+                            errorMessage = null
+                        }
+                    },
+                    readOnly = !isAdmin,
+                    label = { Text("Monto de cotización (MXN)") },
+                    placeholder = { Text("Ej. 2500.00") },
+                    singleLine = true,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("quote_amount_input")
+                )
+
+                if (isAdmin) {
+                    Text(
+                        text = "Solo necesitas capturar el diagnóstico o el monto para guardar.",
+                        fontSize = 11.sp,
+                        color = Color(0xFF757575)
+                    )
+                }
+
+                if (errorMessage != null) {
+                    Text(
+                        text = errorMessage.orEmpty(),
+                        fontSize = 12.sp,
+                        color = Color(0xFF9E3800)
+                    )
+                }
+            }
+        },
+        confirmButton = {
+            if (isAdmin) {
+                Button(
+                    onClick = {
+                        val trimmedDiagnosis = diagnostico.trim()
+                        val trimmedAmount = quoteAmount.trim()
+                        val parsedAmount = if (trimmedAmount.isNotEmpty()) trimmedAmount.toDoubleOrNull() else null
+
+                        if (trimmedAmount.isNotEmpty() && (parsedAmount == null || parsedAmount < 0.0 || parsedAmount > 10_000_000.0)) {
+                            errorMessage = "Ingresa un monto numérico válido."
+                            return@Button
+                        }
+                        if (trimmedDiagnosis.isBlank() && parsedAmount == null) {
+                            errorMessage = "Escribe el diagnóstico o el monto de la cotización."
+                            return@Button
+                        }
+
+                        errorMessage = null
+                        isSaving = true
+                        val updates = mutableMapOf<String, Any>(
+                            "cliente" to clientName.trim(),
+                            "telefono" to clientPhone.trim(),
+                            "vehiculo" to vehicleInfo.trim(),
+                            "descripcion" to faultOrService.trim(),
+                            "diagnostico" to trimmedDiagnosis
+                        )
+                        if (parsedAmount != null) {
+                            updates["quoteAmount"] = parsedAmount
+                        }
+
+                        scope.launch {
+                            try {
+                                val db = FirebaseFirestore.getInstance(
+                                    context.applicationContext.getString(R.string.firestore_database_id)
+                                )
+                                db.collection("solicitudes")
+                                    .document(draft.folio)
+                                    .update(updates)
+                                    .await()
+                                onSaved()
+                            } catch (e: CancellationException) {
+                                throw e
+                            } catch (e: Exception) {
+                                handleFirestoreError(e, OperationType.UPDATE, "solicitudes/${draft.folio}")
+                                errorMessage = e.localizedMessage
+                                    ?: "No se pudo guardar la cotización."
+                            } finally {
+                                isSaving = false
+                            }
+                        }
+                    },
+                    enabled = !isSaving,
+                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFFF6B00)),
+                    modifier = Modifier
+                        .heightIn(min = 48.dp)
+                        .testTag("save_quote_button")
+                ) {
+                    if (isSaving) {
+                        CircularProgressIndicator(
+                            color = Color.White,
+                            strokeWidth = 2.dp,
+                            modifier = Modifier.size(20.dp)
+                        )
+                    } else {
+                        Text("Guardar cotización", color = Color.White, fontWeight = FontWeight.Bold)
+                    }
+                }
+            }
+        },
+        dismissButton = {
+            TextButton(
+                onClick = onDismiss,
+                enabled = !isSaving,
+                modifier = Modifier.heightIn(min = 48.dp)
+            ) {
+                Text(if (isAdmin) "Cancelar" else "Cerrar", color = Color(0xFF757575))
+            }
+        }
+    )
 }
