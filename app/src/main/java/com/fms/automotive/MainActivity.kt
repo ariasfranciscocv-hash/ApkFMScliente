@@ -8,6 +8,7 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
@@ -49,7 +50,16 @@ import com.fms.automotive.auth.authStateFlow
 import com.fms.automotive.auth.signOutFullSession
 import com.fms.automotive.data.Cupon
 import com.fms.automotive.data.CuponesRepository
+import com.fms.automotive.ui.AppointmentsScreen
 import com.fms.automotive.ui.AuthScreen
+import com.fms.automotive.ui.BranchesScreen
+import com.fms.automotive.ui.FmsCatalog
+import com.fms.automotive.ui.HistoryScreen
+import com.fms.automotive.ui.NotificationAction
+import com.fms.automotive.ui.NotificationsBottomSheet
+import com.fms.automotive.ui.SecondaryDestination
+import com.fms.automotive.ui.ServicesScreen
+import com.fms.automotive.ui.VehiclesScreen
 import com.google.firebase.Firebase
 import com.google.firebase.FirebaseApp
 import com.google.firebase.auth.FirebaseUser
@@ -112,6 +122,20 @@ fun FmsClientApp(
     onOpenWhatsAppConfig: () -> Unit
 ) {
     var selectedTab by remember { mutableIntStateOf(0) }
+    var secondaryDestination by remember { mutableStateOf(SecondaryDestination.NONE) }
+    var selectedServiceTitle by remember { mutableStateOf<String?>(null) }
+    var prefilledAppointmentService by remember { mutableStateOf<String?>(null) }
+    var showNotificationsSheet by remember { mutableStateOf(false) }
+    var notificationsRead by remember { mutableStateOf(false) }
+    var liveCupones by remember { mutableStateOf<List<Cupon>>(emptyList()) }
+
+    val navColors = NavigationBarItemDefaults.colors(
+        selectedIconColor = Color(0xFFFF6B00),
+        selectedTextColor = Color(0xFFFF6B00),
+        unselectedIconColor = Color(0xFF757575),
+        unselectedTextColor = Color(0xFF757575),
+        indicatorColor = Color(0xFFFF6B00).copy(alpha = 0.1f)
+    )
 
     Scaffold(
         bottomBar = {
@@ -122,75 +146,178 @@ fun FmsClientApp(
                 NavigationBarItem(
                     icon = { Icon(Icons.Default.Home, contentDescription = "Inicio") },
                     label = { Text("Inicio") },
-                    selected = selectedTab == 0,
-                    onClick = { selectedTab = 0 },
-                    colors = NavigationBarItemDefaults.colors(
-                        selectedIconColor = Color(0xFFFF6B00),
-                        selectedTextColor = Color(0xFFFF6B00),
-                        unselectedIconColor = Color(0xFF757575),
-                        unselectedTextColor = Color(0xFF757575),
-                        indicatorColor = Color(0xFFFF6B00).copy(alpha = 0.1f)
-                    )
+                    selected = secondaryDestination == SecondaryDestination.NONE && selectedTab == 0,
+                    onClick = {
+                        secondaryDestination = SecondaryDestination.NONE
+                        selectedTab = 0
+                    },
+                    colors = navColors,
+                    modifier = Modifier.testTag("nav_tab_home")
                 )
                 NavigationBarItem(
                     icon = { Icon(Icons.Default.Build, contentDescription = "Servicios") },
                     label = { Text("Servicios") },
-                    selected = selectedTab == 1,
-                    onClick = { selectedTab = 1 },
-                    colors = NavigationBarItemDefaults.colors(
-                        selectedIconColor = Color(0xFFFF6B00),
-                        selectedTextColor = Color(0xFFFF6B00),
-                        unselectedIconColor = Color(0xFF757575),
-                        unselectedTextColor = Color(0xFF757575),
-                        indicatorColor = Color(0xFFFF6B00).copy(alpha = 0.1f)
-                    )
+                    selected = secondaryDestination == SecondaryDestination.NONE && selectedTab == 1,
+                    onClick = {
+                        secondaryDestination = SecondaryDestination.NONE
+                        selectedTab = 1
+                    },
+                    colors = navColors,
+                    modifier = Modifier.testTag("nav_tab_services")
                 )
                 NavigationBarItem(
                     icon = { Icon(Icons.Default.CalendarToday, contentDescription = "Citas") },
                     label = { Text("Citas") },
-                    selected = selectedTab == 2,
-                    onClick = { selectedTab = 2 },
-                    colors = NavigationBarItemDefaults.colors(
-                        selectedIconColor = Color(0xFFFF6B00),
-                        selectedTextColor = Color(0xFFFF6B00),
-                        unselectedIconColor = Color(0xFF757575),
-                        unselectedTextColor = Color(0xFF757575),
-                        indicatorColor = Color(0xFFFF6B00).copy(alpha = 0.1f)
-                    )
+                    selected = secondaryDestination == SecondaryDestination.NONE && selectedTab == 2,
+                    onClick = {
+                        secondaryDestination = SecondaryDestination.NONE
+                        selectedTab = 2
+                    },
+                    colors = navColors,
+                    modifier = Modifier.testTag("nav_tab_appointments")
                 )
                 NavigationBarItem(
                     icon = { Icon(Icons.Default.Person, contentDescription = "Perfil") },
                     label = { Text("Perfil") },
-                    selected = selectedTab == 3,
-                    onClick = { selectedTab = 3 },
-                    colors = NavigationBarItemDefaults.colors(
-                        selectedIconColor = Color(0xFFFF6B00),
-                        selectedTextColor = Color(0xFFFF6B00),
-                        unselectedIconColor = Color(0xFF757575),
-                        unselectedTextColor = Color(0xFF757575),
-                        indicatorColor = Color(0xFFFF6B00).copy(alpha = 0.1f)
-                    )
+                    selected = secondaryDestination == SecondaryDestination.NONE && selectedTab == 3,
+                    onClick = {
+                        secondaryDestination = SecondaryDestination.NONE
+                        selectedTab = 3
+                    },
+                    colors = navColors,
+                    modifier = Modifier.testTag("nav_tab_profile")
                 )
             }
         }
     ) { innerPadding ->
         Box(modifier = Modifier.padding(innerPadding)) {
-            when (selectedTab) {
-                0 -> HomeScreen(currentUserId = currentUser.uid)
-                1 -> ServicesScreen()
-                2 -> AppointmentsScreen()
-                3 -> ProfileScreen(
-                    currentUser = currentUser,
-                    onOpenWhatsAppConfig = onOpenWhatsAppConfig
+            when (secondaryDestination) {
+                SecondaryDestination.VEHICLES -> VehiclesScreen(
+                    currentUserId = currentUser.uid,
+                    onBack = { secondaryDestination = SecondaryDestination.NONE },
+                    onBookForVehicle = {
+                        secondaryDestination = SecondaryDestination.NONE
+                        selectedTab = 2
+                    }
                 )
+
+                SecondaryDestination.HISTORY -> HistoryScreen(
+                    currentUserId = currentUser.uid,
+                    onBack = { secondaryDestination = SecondaryDestination.NONE },
+                    onScheduleNew = {
+                        secondaryDestination = SecondaryDestination.NONE
+                        selectedTab = 2
+                    }
+                )
+
+                SecondaryDestination.BRANCHES -> BranchesScreen(
+                    onBack = { secondaryDestination = SecondaryDestination.NONE }
+                )
+
+                SecondaryDestination.NONE -> when (selectedTab) {
+                    0 -> HomeScreen(
+                        currentUserId = currentUser.uid,
+                        hasUnreadNotifications = !notificationsRead,
+                        onCuponesUpdated = { liveCupones = it },
+                        onOpenNotifications = {
+                            notificationsRead = true
+                            showNotificationsSheet = true
+                        },
+                        onScheduleAppointment = {
+                            secondaryDestination = SecondaryDestination.NONE
+                            selectedTab = 2
+                        },
+                        onOpenVehicles = {
+                            secondaryDestination = SecondaryDestination.VEHICLES
+                        },
+                        onOpenHistory = {
+                            secondaryDestination = SecondaryDestination.HISTORY
+                        },
+                        onOpenBranches = {
+                            secondaryDestination = SecondaryDestination.BRANCHES
+                        },
+                        onOpenService = { serviceTitle ->
+                            selectedServiceTitle = serviceTitle
+                            secondaryDestination = SecondaryDestination.NONE
+                            selectedTab = 1
+                        },
+                        onUseCupon = { cupon ->
+                            prefilledAppointmentService = cupon.titulo.ifBlank { null }
+                            secondaryDestination = SecondaryDestination.NONE
+                            selectedTab = 2
+                        }
+                    )
+
+                    1 -> ServicesScreen(
+                        initialServiceTitle = selectedServiceTitle,
+                        onConsumeInitialService = { selectedServiceTitle = null },
+                        onBookService = { serviceTitle ->
+                            prefilledAppointmentService = serviceTitle
+                            selectedTab = 2
+                        }
+                    )
+
+                    2 -> AppointmentsScreen(
+                        currentUser = currentUser,
+                        initialService = prefilledAppointmentService,
+                        onConsumeInitialService = { prefilledAppointmentService = null },
+                        onOpenHistory = {
+                            secondaryDestination = SecondaryDestination.HISTORY
+                        }
+                    )
+
+                    3 -> ProfileScreen(
+                        currentUser = currentUser,
+                        onOpenWhatsAppConfig = onOpenWhatsAppConfig
+                    )
+                }
             }
         }
+    }
+
+    if (showNotificationsSheet) {
+        val notifications = remember(liveCupones, notificationsRead) {
+            FmsCatalog.buildNotifications(liveCupones).map { item ->
+                if (notificationsRead) item.copy(isUnread = false) else item
+            }
+        }
+        NotificationsBottomSheet(
+            notifications = notifications,
+            onDismiss = { showNotificationsSheet = false },
+            onActionClick = { action ->
+                when (action) {
+                    NotificationAction.GO_TO_SERVICES -> {
+                        secondaryDestination = SecondaryDestination.NONE
+                        selectedTab = 1
+                    }
+                    NotificationAction.GO_TO_APPOINTMENTS -> {
+                        secondaryDestination = SecondaryDestination.NONE
+                        selectedTab = 2
+                    }
+                    NotificationAction.GO_TO_HISTORY -> {
+                        secondaryDestination = SecondaryDestination.HISTORY
+                    }
+                    NotificationAction.NONE -> Unit
+                }
+            }
+        )
     }
 }
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-fun HomeScreen(currentUserId: String) {
+fun HomeScreen(
+    currentUserId: String,
+    hasUnreadNotifications: Boolean,
+    onCuponesUpdated: (List<Cupon>) -> Unit,
+    onOpenNotifications: () -> Unit,
+    onScheduleAppointment: () -> Unit,
+    onOpenVehicles: () -> Unit,
+    onOpenHistory: () -> Unit,
+    onOpenBranches: () -> Unit,
+    onOpenService: (String) -> Unit,
+    onUseCupon: (Cupon) -> Unit
+) {
     val context = LocalContext.current
     val repository = remember(context, currentUserId) {
         CuponesRepository(context.applicationContext)
@@ -209,6 +336,7 @@ fun HomeScreen(currentUserId: String) {
                 result.onSuccess { liveCupones ->
                     cuponesError = null
                     cupones = liveCupones
+                    onCuponesUpdated(liveCupones)
                 }.onFailure { error ->
                     val detail = when (error) {
                         is FirebaseFirestoreException -> "${error.code}: ${error.message}"
@@ -216,6 +344,7 @@ fun HomeScreen(currentUserId: String) {
                     }
                     cuponesError = detail
                     cupones = emptyList()
+                    onCuponesUpdated(emptyList())
                 }
             }
         } catch (e: kotlinx.coroutines.CancellationException) {
@@ -223,6 +352,7 @@ fun HomeScreen(currentUserId: String) {
         } catch (e: Exception) {
             cuponesError = e.message ?: "Error inesperado al cargar cupones"
             cupones = emptyList()
+            onCuponesUpdated(emptyList())
         } finally {
             isLoadingCupones = false
         }
@@ -268,17 +398,29 @@ fun HomeScreen(currentUserId: String) {
                     color = Color(0xFFFF6B00)
                 )
                 Spacer(modifier = Modifier.width(12.dp))
-                IconButton(
-                    onClick = {},
-                    modifier = Modifier
-                        .size(48.dp)
-                        .background(Color(0xFFF5F5F7), CircleShape)
-                ) {
-                    Icon(
-                        imageVector = Icons.Outlined.Notifications,
-                        contentDescription = "Notificaciones",
-                        tint = Color(0xFF1A1A1A)
-                    )
+                Box {
+                    IconButton(
+                        onClick = onOpenNotifications,
+                        modifier = Modifier
+                            .size(48.dp)
+                            .background(Color(0xFFF5F5F7), CircleShape)
+                            .testTag("notifications_bell_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.Notifications,
+                            contentDescription = "Notificaciones",
+                            tint = Color(0xFF1A1A1A)
+                        )
+                    }
+                    if (hasUnreadNotifications) {
+                        Box(
+                            modifier = Modifier
+                                .align(Alignment.TopEnd)
+                                .padding(top = 10.dp, end = 10.dp)
+                                .size(8.dp)
+                                .background(Color(0xFFFF6B00), CircleShape)
+                        )
+                    }
                 }
             }
         }
@@ -372,7 +514,7 @@ fun HomeScreen(currentUserId: String) {
                     .height(180.dp)
             ) { page ->
                 val cupon = cupones[page]
-                CuponPromoCard(cupon = cupon)
+                CuponPromoCard(cupon = cupon, onClick = { onUseCupon(cupon) })
             }
 
             Spacer(modifier = Modifier.height(12.dp))
@@ -412,12 +554,18 @@ fun HomeScreen(currentUserId: String) {
                 QuickAccessCard(
                     title = "Agendar cita",
                     icon = Icons.Default.CalendarMonth,
-                    modifier = Modifier.weight(1f)
+                    onClick = onScheduleAppointment,
+                    modifier = Modifier
+                        .weight(1f)
+                        .testTag("quick_action_schedule")
                 )
                 QuickAccessCard(
                     title = "Mis vehículos",
                     icon = Icons.Default.DirectionsCar,
-                    modifier = Modifier.weight(1f)
+                    onClick = onOpenVehicles,
+                    modifier = Modifier
+                        .weight(1f)
+                        .testTag("quick_action_vehicles")
                 )
             }
             Row(
@@ -427,12 +575,18 @@ fun HomeScreen(currentUserId: String) {
                 QuickAccessCard(
                     title = "Historial",
                     icon = Icons.Default.History,
-                    modifier = Modifier.weight(1f)
+                    onClick = onOpenHistory,
+                    modifier = Modifier
+                        .weight(1f)
+                        .testTag("quick_action_history")
                 )
                 QuickAccessCard(
                     title = "Sucursales",
                     icon = Icons.Default.LocationOn,
-                    modifier = Modifier.weight(1f)
+                    onClick = onOpenBranches,
+                    modifier = Modifier
+                        .weight(1f)
+                        .testTag("quick_action_branches")
                 )
             }
         }
@@ -455,22 +609,16 @@ fun HomeScreen(currentUserId: String) {
                 contentPadding = PaddingValues(horizontal = 20.dp),
                 horizontalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                items(
-                    listOf(
-                        "Hojalatería",
-                        "Pintura General",
-                        "Detallado",
-                        "Frenos",
-                        "Alineación"
-                    )
-                ) { service ->
+                items(FmsCatalog.FEATURED_SERVICE_TITLES) { service ->
                     Card(
+                        onClick = { onOpenService(service) },
                         shape = RoundedCornerShape(16.dp),
                         colors = CardDefaults.cardColors(containerColor = Color(0xFFF9F9FB)),
                         elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
                         modifier = Modifier
                             .width(130.dp)
                             .height(100.dp)
+                            .testTag("featured_service_$service")
                     ) {
                         Column(
                             modifier = Modifier
@@ -486,7 +634,7 @@ fun HomeScreen(currentUserId: String) {
                             ) {
                                 Icon(
                                     imageVector = Icons.Default.Build,
-                                    contentDescription = null,
+                                    contentDescription = service,
                                     tint = Color(0xFFFF6B00),
                                     modifier = Modifier.size(20.dp)
                                 )
@@ -506,7 +654,10 @@ fun HomeScreen(currentUserId: String) {
 }
 
 @Composable
-private fun CuponPromoCard(cupon: Cupon) {
+private fun CuponPromoCard(
+    cupon: Cupon,
+    onClick: () -> Unit
+) {
     Box(
         modifier = Modifier
             .fillMaxSize()
@@ -517,6 +668,7 @@ private fun CuponPromoCard(cupon: Cupon) {
                     colors = listOf(Color(0xFF222222), Color(0xFF111111))
                 )
             )
+            .clickable(onClick = onClick)
     ) {
         if (cupon.imagenUrl.isNotBlank()) {
             AsyncImage(
@@ -608,8 +760,14 @@ private fun CuponPromoCard(cupon: Cupon) {
 }
 
 @Composable
-fun QuickAccessCard(title: String, icon: ImageVector, modifier: Modifier = Modifier) {
+fun QuickAccessCard(
+    title: String,
+    icon: ImageVector,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
     Card(
+        onClick = onClick,
         shape = RoundedCornerShape(16.dp),
         colors = CardDefaults.cardColors(containerColor = Color.White),
         elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
@@ -642,20 +800,6 @@ fun QuickAccessCard(title: String, icon: ImageVector, modifier: Modifier = Modif
                 color = Color(0xFF1A1A1A)
             )
         }
-    }
-}
-
-@Composable
-fun ServicesScreen() {
-    Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-        Text("Pantalla de Servicios", fontSize = 18.sp, fontWeight = FontWeight.Bold, color = Color(0xFF1A1A1A))
-    }
-}
-
-@Composable
-fun AppointmentsScreen() {
-    Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-        Text("Pantalla de Citas", fontSize = 18.sp, fontWeight = FontWeight.Bold, color = Color(0xFF1A1A1A))
     }
 }
 
