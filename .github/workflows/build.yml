@@ -49,3 +49,9 @@ jobs:
       with:
         name: app-debug
         path: app/build/outputs/apk/debug/app-debug.apk
+        
+    - name: Upload Debug Keystore
+      uses: actions/upload-artifact@v4 
+      with:
+        name: debug-keystore
+        path: app/debug.keystore
