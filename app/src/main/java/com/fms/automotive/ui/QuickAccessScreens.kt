@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -66,18 +67,20 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import coil.compose.AsyncImage
 import com.example.data.VehicleDatabase
-import com.fms.automotive.R
+import com.fms.automotive.data.FmsFirestore
 import com.fms.automotive.data.OperationType
 import com.fms.automotive.data.handleFirestoreError
-import com.google.firebase.firestore.FirebaseFirestore
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.tasks.await
 import org.json.JSONArray
@@ -619,15 +622,18 @@ private fun saveVehicles(context: Context, key: String, vehicles: List<ClientVeh
 // --- 2. HISTORIAL DE SOLICITUDES / CITAS ---
 private data class HistoryEntry(
     val folio: String,
-    val tipo: String,
+    val category: String,
+    val status: String,
     val clientName: String,
     val clientPhone: String,
     val vehicleInfo: String,
     val faultOrService: String,
-    val diagnostico: String,
+    val diagnosis: String,
     val quoteAmount: String,
-    val fecha: String,
-    val timestamp: Long
+    val internalNotes: String,
+    val photos: List<String>,
+    val date: String,
+    val sortKey: Long
 ) {
     fun toQuoteDraft(): SolicitudQuoteDraft = SolicitudQuoteDraft(
         folio = folio,
@@ -635,9 +641,13 @@ private data class HistoryEntry(
         clientPhone = clientPhone,
         vehicleInfo = vehicleInfo,
         faultOrService = faultOrService,
-        tipo = tipo,
-        existingDiagnosis = diagnostico,
-        existingQuoteAmount = quoteAmount
+        tipo = category,
+        category = category,
+        status = status,
+        existingDiagnosis = diagnosis,
+        existingQuoteAmount = quoteAmount,
+        internalNotes = internalNotes,
+        photos = photos
     )
 }
 
@@ -650,7 +660,6 @@ fun HistoryScreen(
 ) {
     BackHandler(onBack = onBack)
 
-    val context = LocalContext.current
     var items by remember { mutableStateOf<List<HistoryEntry>>(emptyList()) }
     var isLoading by remember { mutableStateOf(true) }
     var errorMessage by remember { mutableStateOf<String?>(null) }
@@ -661,9 +670,7 @@ fun HistoryScreen(
         isLoading = true
         errorMessage = null
         try {
-            val db = FirebaseFirestore.getInstance(
-                context.applicationContext.getString(R.string.firestore_database_id)
-            )
+            val db = FmsFirestore.getDb()
             val query = if (isAdmin) {
                 db.collection("solicitudes")
             } else {
@@ -677,34 +684,58 @@ fun HistoryScreen(
                     val formattedAmount = when (amountRaw) {
                         is Number -> {
                             val d = amountRaw.toDouble()
-                            if (d % 1.0 == 0.0) d.toLong().toString() else String.format(Locale.US, "%.2f", d)
+                            if (d <= 0.0) "" else if (d % 1.0 == 0.0) d.toLong().toString() else String.format(Locale.US, "%.2f", d)
                         }
-                        is String -> amountRaw.trim()
+                        is String -> amountRaw.trim().takeUnless { it == "0" || it == "0.0" }.orEmpty()
                         else -> ""
                     }
-                    val clientName = doc.getString("cliente")?.takeIf { it.isNotBlank() }
-                        ?: doc.getString("clientName").orEmpty()
-                    val clientPhone = doc.getString("telefono")?.takeIf { it.isNotBlank() }
-                        ?: doc.getString("clientPhone").orEmpty()
-                    val vehicleInfo = doc.getString("vehiculo")?.takeIf { it.isNotBlank() }
-                        ?: doc.getString("vehicleInfo").orEmpty()
-                    val faultOrService = doc.getString("descripcion")?.takeIf { it.isNotBlank() }
-                        ?: doc.getString("faultOrService").orEmpty()
+                    val clientName = doc.getString("clientName")?.takeIf { it.isNotBlank() }
+                        ?: doc.getString("cliente").orEmpty()
+                    val clientPhone = doc.getString("clientPhone")?.takeIf { it.isNotBlank() }
+                        ?: doc.getString("telefono").orEmpty()
+                    val vehicleInfo = doc.getString("vehicleInfo")?.takeIf { it.isNotBlank() }
+                        ?: doc.getString("vehiculo").orEmpty()
+                    val faultOrService = doc.getString("faultOrService")?.takeIf { it.isNotBlank() }
+                        ?: doc.getString("descripcion").orEmpty()
+                    val category = doc.getString("category")?.takeIf { it.isNotBlank() }
+                        ?: doc.getString("tipo")
+                        ?: "cotizacion"
+                    val status = doc.getString("status")?.takeIf { it.isNotBlank() } ?: "pendiente"
+                    val diagnosis = doc.getString("diagnosis")?.takeIf { it.isNotBlank() }
+                        ?: doc.getString("diagnostico").orEmpty()
+                    val internalNotes = doc.getString("internalNotes").orEmpty()
+                    val date = doc.getString("date")?.takeIf { it.isNotBlank() }
+                        ?: doc.getString("fecha").orEmpty()
+                    val photos = (doc.get("photos") as? List<*>)
+                        ?.mapNotNull { it as? String }
+                        ?.filter { it.isNotBlank() }
+                        .orEmpty()
+                    val sortKey = try {
+                        doc.getTimestamp("updatedAt")?.seconds?.times(1000L)
+                            ?: doc.getTimestamp("createdAt")?.seconds?.times(1000L)
+                            ?: (doc.get("timestamp") as? Number)?.toLong()
+                            ?: 0L
+                    } catch (_: Exception) {
+                        (doc.get("timestamp") as? Number)?.toLong() ?: 0L
+                    }
 
                     HistoryEntry(
                         folio = doc.getString("folio") ?: doc.id,
-                        tipo = doc.getString("tipo") ?: "cotizacion",
+                        category = category,
+                        status = status,
                         clientName = clientName,
                         clientPhone = clientPhone,
                         vehicleInfo = vehicleInfo,
                         faultOrService = faultOrService,
-                        diagnostico = doc.getString("diagnostico").orEmpty(),
+                        diagnosis = diagnosis,
                         quoteAmount = formattedAmount,
-                        fecha = doc.getString("fecha").orEmpty(),
-                        timestamp = (doc.get("timestamp") as? Number)?.toLong() ?: 0L
+                        internalNotes = internalNotes,
+                        photos = photos,
+                        date = date,
+                        sortKey = sortKey
                     )
                 }
-                .sortedByDescending { it.timestamp }
+                .sortedByDescending { it.sortKey }
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -833,7 +864,7 @@ fun HistoryScreen(
                                         shape = RoundedCornerShape(6.dp)
                                     ) {
                                         Text(
-                                            text = entry.tipo.uppercase(),
+                                            text = entry.status.uppercase(Locale.ROOT),
                                             fontSize = 10.sp,
                                             fontWeight = FontWeight.Bold,
                                             color = Color.White,
@@ -841,8 +872,17 @@ fun HistoryScreen(
                                         )
                                     }
                                 }
+                                if (entry.category.isNotBlank()) {
+                                    Spacer(modifier = Modifier.height(4.dp))
+                                    Text(
+                                        text = entry.category,
+                                        fontSize = 12.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = Color(0xFF757575)
+                                    )
+                                }
                                 if (entry.clientName.isNotBlank()) {
-                                    Spacer(modifier = Modifier.height(6.dp))
+                                    Spacer(modifier = Modifier.height(4.dp))
                                     Text(
                                         text = listOf(entry.clientName, entry.clientPhone)
                                             .filter { it.isNotBlank() }
@@ -869,7 +909,23 @@ fun HistoryScreen(
                                         color = Color(0xFF555555)
                                     )
                                 }
-                                if (entry.diagnostico.isNotBlank() || entry.quoteAmount.isNotBlank()) {
+                                if (entry.photos.isNotEmpty()) {
+                                    Spacer(modifier = Modifier.height(8.dp))
+                                    LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        items(entry.photos) { photoUrl ->
+                                            AsyncImage(
+                                                model = photoUrl,
+                                                contentDescription = "Foto de solicitud",
+                                                contentScale = ContentScale.Crop,
+                                                modifier = Modifier
+                                                    .size(56.dp)
+                                                    .clip(RoundedCornerShape(8.dp))
+                                                    .background(Color(0xFFEEEEEE))
+                                            )
+                                        }
+                                    }
+                                }
+                                if (entry.diagnosis.isNotBlank() || entry.quoteAmount.isNotBlank()) {
                                     Spacer(modifier = Modifier.height(8.dp))
                                     Surface(
                                         color = Color(0xFFFFF5EE),
@@ -885,9 +941,9 @@ fun HistoryScreen(
                                                     color = Color(0xFFFF6B00)
                                                 )
                                             }
-                                            if (entry.diagnostico.isNotBlank()) {
+                                            if (entry.diagnosis.isNotBlank()) {
                                                 Text(
-                                                    text = "Diagnóstico: ${entry.diagnostico}",
+                                                    text = "Diagnóstico: ${entry.diagnosis}",
                                                     fontSize = 12.sp,
                                                     color = Color(0xFF1A1A1A)
                                                 )
@@ -902,7 +958,7 @@ fun HistoryScreen(
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
                                     Text(
-                                        text = entry.fecha,
+                                        text = entry.date,
                                         fontSize = 11.sp,
                                         color = Color(0xFF757575)
                                     )

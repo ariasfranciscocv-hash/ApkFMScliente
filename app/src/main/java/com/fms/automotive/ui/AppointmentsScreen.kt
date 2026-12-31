@@ -1,7 +1,12 @@
 package com.fms.automotive.ui
 
+import android.net.Uri
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -11,12 +16,18 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.AddPhotoAlternate
 import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -28,6 +39,7 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExposedDropdownMenuBox
 import androidx.compose.material3.ExposedDropdownMenuDefaults
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MenuAnchorType
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -42,7 +54,9 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
@@ -51,12 +65,13 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.fms.automotive.R
+import coil.compose.AsyncImage
+import com.fms.automotive.data.CloudinaryUploader
+import com.fms.automotive.data.FmsFirestore
 import com.fms.automotive.data.OperationType
 import com.fms.automotive.data.handleFirestoreError
 import com.google.firebase.auth.FirebaseUser
 import com.google.firebase.firestore.FieldValue
-import com.google.firebase.firestore.FirebaseFirestore
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.tasks.await
@@ -87,10 +102,21 @@ fun AppointmentsScreen(
     var preferredDate by remember { mutableStateOf("") }
     var couponCode by remember { mutableStateOf("") }
     var notes by remember { mutableStateOf("") }
+    var selectedPhotoUris by remember { mutableStateOf<List<Uri>>(emptyList()) }
 
     var isSubmitting by remember { mutableStateOf(false) }
+    var submitStatusText by remember { mutableStateOf<String?>(null) }
     var errorMessage by remember { mutableStateOf<String?>(null) }
     var createdFolio by remember { mutableStateOf<String?>(null) }
+
+    val photoPickerLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.PickMultipleVisualMedia(4)
+    ) { uris ->
+        if (uris.isNotEmpty()) {
+            selectedPhotoUris = (selectedPhotoUris + uris).distinct().take(4)
+            errorMessage = null
+        }
+    }
 
     LaunchedEffect(initialService) {
         if (!initialService.isNullOrBlank()) {
@@ -296,6 +322,86 @@ fun AppointmentsScreen(
                 .testTag("appointment_notes_input")
         )
 
+        // Selector de hasta 4 fotos (Android Photo Picker, cero permisos)
+        OutlinedButton(
+            onClick = {
+                photoPickerLauncher.launch(
+                    PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                )
+            },
+            enabled = !isSubmitting && selectedPhotoUris.size < 4,
+            shape = RoundedCornerShape(12.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(min = 48.dp)
+                .testTag("add_photos_button")
+        ) {
+            Icon(
+                imageVector = Icons.Default.AddPhotoAlternate,
+                contentDescription = null,
+                tint = if (selectedPhotoUris.size < 4) Color(0xFFFF6B00) else Color(0xFF9E9E9E)
+            )
+            Spacer(modifier = Modifier.width(8.dp))
+            Text(
+                text = if (selectedPhotoUris.isEmpty()) {
+                    "Agregar fotos (máx. 4)"
+                } else {
+                    "Agregar fotos (${selectedPhotoUris.size}/4)"
+                },
+                color = if (selectedPhotoUris.size < 4) Color(0xFF1A1A1A) else Color(0xFF9E9E9E),
+                fontWeight = FontWeight.SemiBold
+            )
+        }
+
+        if (selectedPhotoUris.isNotEmpty()) {
+            LazyRow(
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("selected_photos_row")
+            ) {
+                items(selectedPhotoUris, key = { it.toString() }) { uri ->
+                    Box(
+                        modifier = Modifier
+                            .size(88.dp)
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(Color(0xFFF5F5F7))
+                    ) {
+                        AsyncImage(
+                            model = uri,
+                            contentDescription = "Foto seleccionada",
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier.fillMaxSize()
+                        )
+                        IconButton(
+                            onClick = {
+                                if (!isSubmitting) {
+                                    selectedPhotoUris = selectedPhotoUris.filterNot { it == uri }
+                                }
+                            },
+                            modifier = Modifier
+                                .align(Alignment.TopEnd)
+                                .testTag("remove_photo_button")
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(24.dp)
+                                    .background(Color.Black.copy(alpha = 0.65f), CircleShape),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.Close,
+                                    contentDescription = "Quitar foto",
+                                    tint = Color.White,
+                                    modifier = Modifier.size(14.dp)
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
         if (errorMessage != null) {
             Card(
                 colors = CardDefaults.cardColors(containerColor = Color(0xFFFFF3EB)),
@@ -324,49 +430,64 @@ fun AppointmentsScreen(
                 isSubmitting = true
                 val folio = "FMS-${Random.nextInt(100000, 999999)}"
                 val fechaMx = FmsCatalog.nowMexicoCityFormatted()
+                val serviceCategory = FmsCatalog.SERVICES
+                    .firstOrNull { it.title.equals(selectedService, ignoreCase = true) }
+                    ?.category
+                    ?: "cotizacion"
                 val descBuilder = StringBuilder("Servicio: $selectedService")
                 if (preferredDate.isNotBlank()) descBuilder.append(" | Horario: ${preferredDate.trim()}")
                 if (couponCode.isNotBlank()) descBuilder.append(" | Cupón: $couponCode")
                 if (notes.isNotBlank()) descBuilder.append(" | Notas: ${notes.trim()}")
-
-                val payload = mapOf(
-                    "userId" to currentUser.uid,
-                    "folio" to folio,
-                    "tipo" to "cotizacion",
-                    "cliente" to trimmedName,
-                    "telefono" to trimmedPhone,
-                    "vehiculo" to trimmedVehicle,
-                    "items" to listOf(
-                        mapOf(
-                            "cat" to "Cita",
-                            "pieza" to selectedService,
-                            "nivel" to preferredDate.trim(),
-                            "notas" to descBuilder.toString()
-                        )
-                    ),
-                    "descripcion" to descBuilder.toString(),
-                    "fecha" to fechaMx,
-                    "timestamp" to System.currentTimeMillis(),
-                    "createdAt" to FieldValue.serverTimestamp()
-                )
+                val photosSnapshot = selectedPhotoUris.toList()
 
                 scope.launch {
                     try {
-                        val db = FirebaseFirestore.getInstance(
-                            context.applicationContext.getString(R.string.firestore_database_id)
+                        val uploadedUrls = if (photosSnapshot.isNotEmpty()) {
+                            submitStatusText = "Subiendo fotos (0/${photosSnapshot.size})..."
+                            CloudinaryUploader.uploadMultiple(
+                                context = context,
+                                uris = photosSnapshot,
+                                onProgress = { uploaded, total ->
+                                    submitStatusText = "Subiendo fotos ($uploaded/$total)..."
+                                }
+                            )
+                        } else {
+                            emptyList()
+                        }
+
+                        submitStatusText = "Guardando solicitud..."
+                        val payload = mapOf(
+                            "userId" to currentUser.uid,
+                            "clientName" to trimmedName,
+                            "clientPhone" to trimmedPhone,
+                            "vehicleInfo" to trimmedVehicle,
+                            "category" to serviceCategory,
+                            "faultOrService" to descBuilder.toString(),
+                            "date" to fechaMx,
+                            "status" to "pendiente",
+                            "diagnosis" to "",
+                            "quoteAmount" to 0.0,
+                            "internalNotes" to "",
+                            "photos" to uploadedUrls,
+                            "createdAt" to FieldValue.serverTimestamp(),
+                            "updatedAt" to FieldValue.serverTimestamp()
                         )
+
+                        val db = FmsFirestore.getDb()
                         db.collection("solicitudes").document(folio).set(payload).await()
                         createdFolio = folio
                         notes = ""
                         couponCode = ""
                         preferredDate = ""
+                        selectedPhotoUris = emptyList()
                     } catch (e: CancellationException) {
                         throw e
                     } catch (e: Exception) {
                         handleFirestoreError(e, OperationType.CREATE, "solicitudes/$folio")
-                        errorMessage = e.localizedMessage ?: "No se pudo guardar la cita. Intenta de nuevo."
+                        errorMessage = e.localizedMessage ?: "No se pudo guardar la solicitud. Intenta de nuevo."
                     } finally {
                         isSubmitting = false
+                        submitStatusText = null
                     }
                 }
             },
@@ -382,8 +503,17 @@ fun AppointmentsScreen(
                 CircularProgressIndicator(
                     color = Color.White,
                     strokeWidth = 2.dp,
-                    modifier = Modifier.size(22.dp)
+                    modifier = Modifier.size(20.dp)
                 )
+                if (!submitStatusText.isNullOrBlank()) {
+                    Spacer(modifier = Modifier.width(10.dp))
+                    Text(
+                        text = submitStatusText.orEmpty(),
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = Color.White
+                    )
+                }
             } else {
                 Text(
                     text = "Confirmar solicitud de cita",
@@ -412,8 +542,9 @@ fun QuoteSolicitudDialog(
     var clientPhone by remember(draft.folio) { mutableStateOf(draft.clientPhone) }
     var vehicleInfo by remember(draft.folio) { mutableStateOf(draft.vehicleInfo) }
     var faultOrService by remember(draft.folio) { mutableStateOf(draft.faultOrService) }
-    var diagnostico by remember(draft.folio) { mutableStateOf(draft.existingDiagnosis) }
+    var diagnosis by remember(draft.folio) { mutableStateOf(draft.existingDiagnosis) }
     var quoteAmount by remember(draft.folio) { mutableStateOf(draft.existingQuoteAmount) }
+    var internalNotes by remember(draft.folio) { mutableStateOf(draft.internalNotes) }
 
     var isSaving by remember { mutableStateOf(false) }
     var errorMessage by remember { mutableStateOf<String?>(null) }
@@ -429,7 +560,7 @@ fun QuoteSolicitudDialog(
                     color = Color(0xFF1A1A1A)
                 )
                 Text(
-                    text = draft.folio,
+                    text = "${draft.folio} • ${draft.status.uppercase(Locale.ROOT)}",
                     fontSize = 13.sp,
                     fontWeight = FontWeight.SemiBold,
                     color = Color(0xFFFF6B00)
@@ -441,6 +572,27 @@ fun QuoteSolicitudDialog(
                 verticalArrangement = Arrangement.spacedBy(8.dp),
                 modifier = Modifier.verticalScroll(rememberScrollState())
             ) {
+                if (draft.photos.isNotEmpty()) {
+                    Text(
+                        text = "Fotos adjuntas (${draft.photos.size})",
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = Color(0xFF757575)
+                    )
+                    LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        items(draft.photos) { photoUrl ->
+                            AsyncImage(
+                                model = photoUrl,
+                                contentDescription = "Foto de la solicitud",
+                                contentScale = ContentScale.Crop,
+                                modifier = Modifier
+                                    .size(76.dp)
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(Color(0xFFF5F5F7))
+                            )
+                        }
+                    }
+                }
                 OutlinedTextField(
                     value = clientName,
                     onValueChange = { if (it.length <= 120) clientName = it },
@@ -483,10 +635,10 @@ fun QuoteSolicitudDialog(
                         .testTag("quote_fault_input")
                 )
                 OutlinedTextField(
-                    value = diagnostico,
+                    value = diagnosis,
                     onValueChange = {
                         if (it.length <= 1000) {
-                            diagnostico = it
+                            diagnosis = it
                             errorMessage = null
                         }
                     },
@@ -519,6 +671,15 @@ fun QuoteSolicitudDialog(
                 )
 
                 if (isAdmin) {
+                    OutlinedTextField(
+                        value = internalNotes,
+                        onValueChange = { if (it.length <= 1000) internalNotes = it },
+                        label = { Text("Notas internas (opcional)") },
+                        maxLines = 3,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("quote_internal_notes_input")
+                    )
                     Text(
                         text = "Solo necesitas capturar el diagnóstico o el monto para guardar.",
                         fontSize = 11.sp,
@@ -539,7 +700,7 @@ fun QuoteSolicitudDialog(
             if (isAdmin) {
                 Button(
                     onClick = {
-                        val trimmedDiagnosis = diagnostico.trim()
+                        val trimmedDiagnosis = diagnosis.trim()
                         val trimmedAmount = quoteAmount.trim()
                         val parsedAmount = if (trimmedAmount.isNotEmpty()) trimmedAmount.toDoubleOrNull() else null
 
@@ -555,11 +716,14 @@ fun QuoteSolicitudDialog(
                         errorMessage = null
                         isSaving = true
                         val updates = mutableMapOf<String, Any>(
-                            "cliente" to clientName.trim(),
-                            "telefono" to clientPhone.trim(),
-                            "vehiculo" to vehicleInfo.trim(),
-                            "descripcion" to faultOrService.trim(),
-                            "diagnostico" to trimmedDiagnosis
+                            "clientName" to clientName.trim(),
+                            "clientPhone" to clientPhone.trim(),
+                            "vehicleInfo" to vehicleInfo.trim(),
+                            "faultOrService" to faultOrService.trim(),
+                            "diagnosis" to trimmedDiagnosis,
+                            "internalNotes" to internalNotes.trim(),
+                            "status" to "cotizado",
+                            "updatedAt" to FieldValue.serverTimestamp()
                         )
                         if (parsedAmount != null) {
                             updates["quoteAmount"] = parsedAmount
@@ -567,9 +731,7 @@ fun QuoteSolicitudDialog(
 
                         scope.launch {
                             try {
-                                val db = FirebaseFirestore.getInstance(
-                                    context.applicationContext.getString(R.string.firestore_database_id)
-                                )
+                                val db = FmsFirestore.getDb()
                                 db.collection("solicitudes")
                                     .document(draft.folio)
                                     .update(updates)

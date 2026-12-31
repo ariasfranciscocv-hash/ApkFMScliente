@@ -49,13 +49,12 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.credentials.CredentialManager
-import com.fms.automotive.R
 import com.fms.automotive.auth.signOutFullSession
+import com.fms.automotive.data.FmsFirestore
 import com.fms.automotive.data.OperationType
 import com.fms.automotive.data.handleFirestoreError
 import com.google.firebase.auth.FirebaseUser
 import com.google.firebase.firestore.FieldValue
-import com.google.firebase.firestore.FirebaseFirestore
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.tasks.await
@@ -95,9 +94,7 @@ fun UserProfileGate(
     LaunchedEffect(currentUser.uid, retryKey) {
         state = ProfileGateState.Loading
         try {
-            val db = FirebaseFirestore.getInstance(
-                context.applicationContext.getString(R.string.firestore_database_id)
-            )
+            val db = FmsFirestore.getDb()
             val snapshot = db.collection("users")
                 .document(currentUser.uid)
                 .get()
@@ -386,9 +383,7 @@ private fun CompleteProfileScreen(
 
                             scope.launch {
                                 try {
-                                    val db = FirebaseFirestore.getInstance(
-                                        context.applicationContext.getString(R.string.firestore_database_id)
-                                    )
+                                    val db = FmsFirestore.getDb()
                                     val userRef = db.collection("users").document(currentUser.uid)
 
                                     if (hasExistingDoc) {

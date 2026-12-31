@@ -9,7 +9,7 @@ import com.example.data.QuoteItem
 import com.example.data.RequestRecord
 import com.example.data.UserProfile
 import com.example.data.Vehicle
-import com.fms.automotive.R
+import com.fms.automotive.data.FmsFirestore
 import com.fms.automotive.data.OperationType
 import com.fms.automotive.data.handleFirestoreError
 import com.google.firebase.Firebase
@@ -43,7 +43,7 @@ enum class AppScreen {
 class FmsViewModel @JvmOverloads constructor(application: Application) : AndroidViewModel(application) {
     private val prefs = application.getSharedPreferences("fms_prefs", Context.MODE_PRIVATE)
     private val db: FirebaseFirestore by lazy {
-        FirebaseFirestore.getInstance(application.getString(R.string.firestore_database_id))
+        FmsFirestore.getDb()
     }
 
     private val _currentScreen = MutableStateFlow(AppScreen.IDENTIFICATION)
@@ -209,15 +209,19 @@ class FmsViewModel @JvmOverloads constructor(application: Application) : Android
                 }
                 val data = mapOf(
                     "userId" to uid,
-                    "folio" to folio,
-                    "tipo" to "cotizacion",
-                    "cliente" to user.name,
-                    "telefono" to user.phone,
-                    "vehiculo" to vInfo,
-                    "items" to quoteItems.map { mapOf("cat" to it.category, "pieza" to it.partOrService, "nivel" to it.level, "notas" to it.notes) },
-                    "fecha" to nowStr,
-                    "timestamp" to System.currentTimeMillis(),
-                    "createdAt" to FieldValue.serverTimestamp()
+                    "clientName" to user.name,
+                    "clientPhone" to user.phone,
+                    "vehicleInfo" to vInfo,
+                    "category" to "cotizacion",
+                    "faultOrService" to detailsBuilder.toString().trim(),
+                    "date" to nowStr,
+                    "status" to "pendiente",
+                    "diagnosis" to "",
+                    "quoteAmount" to 0.0,
+                    "internalNotes" to "",
+                    "photos" to emptyList<String>(),
+                    "createdAt" to FieldValue.serverTimestamp(),
+                    "updatedAt" to FieldValue.serverTimestamp()
                 )
                 db.collection("solicitudes").document(folio).set(data).await()
             } catch (e: CancellationException) {
@@ -269,17 +273,19 @@ class FmsViewModel @JvmOverloads constructor(application: Application) : Android
                 }
                 val data = mapOf(
                     "userId" to uid,
-                    "folio" to folio,
-                    "tipo" to "diagnostico",
-                    "cliente" to user.name,
-                    "telefono" to user.phone,
-                    "vehiculo" to vInfo,
-                    "sistemaAfectado" to diag.affectedSystem,
-                    "cuandoOcurre" to diag.whenOccurs,
-                    "descripcion" to diag.description,
-                    "fecha" to nowStr,
-                    "timestamp" to System.currentTimeMillis(),
-                    "createdAt" to FieldValue.serverTimestamp()
+                    "clientName" to user.name,
+                    "clientPhone" to user.phone,
+                    "vehicleInfo" to vInfo,
+                    "category" to "diagnostico",
+                    "faultOrService" to details,
+                    "date" to nowStr,
+                    "status" to "pendiente",
+                    "diagnosis" to "",
+                    "quoteAmount" to 0.0,
+                    "internalNotes" to "",
+                    "photos" to emptyList<String>(),
+                    "createdAt" to FieldValue.serverTimestamp(),
+                    "updatedAt" to FieldValue.serverTimestamp()
                 )
                 db.collection("solicitudes").document(folio).set(data).await()
             } catch (e: CancellationException) {

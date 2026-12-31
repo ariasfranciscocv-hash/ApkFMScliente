@@ -52,8 +52,12 @@ data class SolicitudQuoteDraft(
     val vehicleInfo: String,
     val faultOrService: String,
     val tipo: String = "cotizacion",
+    val category: String = "",
+    val status: String = "pendiente",
     val existingDiagnosis: String = "",
-    val existingQuoteAmount: String = ""
+    val existingQuoteAmount: String = "",
+    val internalNotes: String = "",
+    val photos: List<String> = emptyList()
 )
 
 data class NotificationItem(

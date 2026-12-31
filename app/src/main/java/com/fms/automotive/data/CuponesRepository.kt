@@ -2,7 +2,6 @@ package com.fms.automotive.data
 
 import android.content.Context
 import android.util.Log
-import com.fms.automotive.R
 import com.google.firebase.Firebase
 import com.google.firebase.auth.auth
 import com.google.firebase.firestore.FirebaseFirestore
@@ -20,11 +19,8 @@ import kotlinx.coroutines.tasks.await
  */
 class CuponesRepository(private val db: FirebaseFirestore) {
 
-    constructor(context: Context) : this(
-        FirebaseFirestore.getInstance(
-            context.applicationContext.getString(R.string.firestore_database_id)
-        )
-    )
+    @Suppress("UNUSED_PARAMETER")
+    constructor(context: Context) : this(FmsFirestore.getDb())
 
     companion object {
         private const val TAG = "CuponesRepository"

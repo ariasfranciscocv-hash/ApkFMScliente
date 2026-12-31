@@ -61,10 +61,30 @@ service cloud.firestore {
              );
     }
 
-    function isValidSolicitudCommon(data) {
+    function isValidSolicitudSynced(data, requireNonEmptyClient) {
+      return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+             data.clientName is string && data.clientName.size() <= 120 && (!requireNonEmptyClient || data.clientName.size() >= 1) &&
+             data.clientPhone is string && data.clientPhone.size() <= 30 && (!requireNonEmptyClient || data.clientPhone.size() >= 1) &&
+             data.vehicleInfo is string && data.vehicleInfo.size() <= 300 && (!requireNonEmptyClient || data.vehicleInfo.size() >= 1) &&
+             data.category is string && data.category.size() >= 1 && data.category.size() <= 80 &&
+             data.faultOrService is string && data.faultOrService.size() <= 2000 &&
+             data.date is string && data.date.size() >= 1 && data.date.size() <= 40 &&
+             data.status is string && data.status.size() >= 1 && data.status.size() <= 40 &&
+             (!('diagnosis' in data) || (data.diagnosis is string && data.diagnosis.size() <= 1000)) &&
+             (!('quoteAmount' in data) || (data.quoteAmount is number && data.quoteAmount >= 0 && data.quoteAmount <= 10000000)) &&
+             (!('internalNotes' in data) || (data.internalNotes is string && data.internalNotes.size() <= 1000)) &&
+             (!('photos' in data) || (data.photos is list && data.photos.size() <= 4 && (data.photos.size() == 0 || data.photos[0] is string))) &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             (!('updatedAt' in data) || (data.updatedAt is timestamp && data.updatedAt <= request.time));
+    }
+
+    function isValidSolicitudLegacy(data) {
       return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
              data.folio is string && data.folio.size() >= 1 && data.folio.size() <= 128 &&
              data.tipo in ['cotizacion', 'diagnostico'] &&
+             data.cliente is string && data.cliente.size() <= 120 &&
+             data.telefono is string && data.telefono.size() <= 30 &&
+             data.vehiculo is string && data.vehiculo.size() <= 300 &&
              data.fecha is string && data.fecha.size() >= 1 && data.fecha.size() <= 40 &&
              data.timestamp is int && data.timestamp > 0 &&
              data.createdAt is timestamp && data.createdAt <= request.time &&
@@ -74,20 +94,6 @@ service cloud.firestore {
              (!('descripcion' in data) || (data.descripcion is string && data.descripcion.size() <= 1000)) &&
              (!('diagnostico' in data) || (data.diagnostico is string && data.diagnostico.size() <= 1000)) &&
              (!('quoteAmount' in data) || (data.quoteAmount is number && data.quoteAmount >= 0 && data.quoteAmount <= 10000000));
-    }
-
-    function isValidSolicitudCreate(data) {
-      return isValidSolicitudCommon(data) &&
-             data.cliente is string && data.cliente.size() >= 1 && data.cliente.size() <= 120 &&
-             data.telefono is string && data.telefono.size() >= 1 && data.telefono.size() <= 30 &&
-             data.vehiculo is string && data.vehiculo.size() >= 1 && data.vehiculo.size() <= 300;
-    }
-
-    function isValidSolicitudUpdate(data) {
-      return isValidSolicitudCommon(data) &&
-             data.cliente is string && data.cliente.size() <= 120 &&
-             data.telefono is string && data.telefono.size() <= 30 &&
-             data.vehiculo is string && data.vehiculo.size() <= 300;
     }
 
     function isValidUserProfile(data) {
@@ -127,7 +133,7 @@ service cloud.firestore {
       allow delete: if isSignedIn() && isValidId(cuponId) && isAdmin();
     }
 
-    // 5. Collection: solicitudes (cotizaciones y diagnósticos)
+    // 5. Collection: solicitudes (esquema compartido FMS Cliente / FMS Taller / Web)
     match /solicitudes/{solicitudId} {
       allow get: if isValidId(solicitudId) && (isAdmin() || (isSignedIn() && existing().userId == request.auth.uid));
       allow list: if isAdmin() || (isSignedIn() && existing().userId == request.auth.uid);
@@ -135,19 +141,37 @@ service cloud.firestore {
       allow create: if isSignedIn() &&
                        isValidId(solicitudId) &&
                        incoming().userId == request.auth.uid &&
-                       incoming().folio == solicitudId &&
-                       incoming().keys().hasAll(['userId', 'folio', 'tipo', 'cliente', 'telefono', 'vehiculo', 'fecha', 'timestamp', 'createdAt']) &&
-                       incoming().keys().hasOnly(['userId', 'folio', 'tipo', 'cliente', 'telefono', 'vehiculo', 'items', 'sistemaAfectado', 'cuandoOcurre', 'descripcion', 'diagnostico', 'quoteAmount', 'fecha', 'timestamp', 'createdAt']) &&
-                       isValidSolicitudCreate(incoming());
+                       (
+                         (
+                           incoming().keys().hasAll(['userId', 'clientName', 'clientPhone', 'vehicleInfo', 'category', 'faultOrService', 'date', 'status', 'createdAt', 'updatedAt']) &&
+                           incoming().keys().hasOnly(['userId', 'clientName', 'clientPhone', 'vehicleInfo', 'category', 'faultOrService', 'date', 'status', 'diagnosis', 'quoteAmount', 'internalNotes', 'photos', 'createdAt', 'updatedAt']) &&
+                           isValidSolicitudSynced(incoming(), true)
+                         ) || (
+                           incoming().folio == solicitudId &&
+                           incoming().keys().hasAll(['userId', 'folio', 'tipo', 'cliente', 'telefono', 'vehiculo', 'fecha', 'timestamp', 'createdAt']) &&
+                           incoming().keys().hasOnly(['userId', 'folio', 'tipo', 'cliente', 'telefono', 'vehiculo', 'items', 'sistemaAfectado', 'cuandoOcurre', 'descripcion', 'diagnostico', 'quoteAmount', 'fecha', 'timestamp', 'createdAt']) &&
+                           incoming().cliente.size() >= 1 &&
+                           incoming().telefono.size() >= 1 &&
+                           incoming().vehiculo.size() >= 1 &&
+                           isValidSolicitudLegacy(incoming())
+                         )
+                       );
 
       allow update: if isSignedIn() &&
                        isValidId(solicitudId) &&
-                       isValidSolicitudUpdate(incoming()) &&
                        isAdmin() &&
                        incoming().userId == existing().userId &&
-                       incoming().folio == existing().folio &&
                        incoming().createdAt == existing().createdAt &&
-                       incoming().diff(existing()).affectedKeys().hasOnly(['tipo', 'cliente', 'telefono', 'vehiculo', 'items', 'sistemaAfectado', 'cuandoOcurre', 'descripcion', 'diagnostico', 'quoteAmount', 'fecha', 'timestamp']);
+                       (
+                         (
+                           isValidSolicitudSynced(incoming(), false) &&
+                           incoming().diff(existing()).affectedKeys().hasOnly(['clientName', 'clientPhone', 'vehicleInfo', 'category', 'faultOrService', 'date', 'status', 'diagnosis', 'quoteAmount', 'internalNotes', 'photos', 'updatedAt'])
+                         ) || (
+                           isValidSolicitudLegacy(incoming()) &&
+                           incoming().folio == existing().folio &&
+                           incoming().diff(existing()).affectedKeys().hasOnly(['tipo', 'cliente', 'telefono', 'vehiculo', 'items', 'sistemaAfectado', 'cuandoOcurre', 'descripcion', 'diagnostico', 'quoteAmount', 'fecha', 'timestamp'])
+                         )
+                       );
 
       allow delete: if isSignedIn() && isValidId(solicitudId) && isAdmin();
     }

@@ -450,3 +450,72 @@ test("Admin can save quote with only diagnosis or quoteAmount and optional clien
   );
 });
 
+// --- 7. solicitudes synced schema with photos ---
+test("Client creates synced solicitud with up to 4 Cloudinary photos; admin updates quote and status", async () => {
+  const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
+  const bobDb = testEnv.authenticatedContext(BOB_UID).firestore();
+  const adminDb = testEnv.authenticatedContext(ADMIN_UID_1).firestore();
+  const now = new Date(Date.now() - 2000);
+
+  await assertSucceeds(
+    aliceDb.collection("solicitudes").doc("FMS-888888").set({
+      userId: ALICE_UID,
+      clientName: "Alice Pérez",
+      clientPhone: "4421234567",
+      vehicleInfo: "Nissan Sentra 2022",
+      category: "Carrocería",
+      faultOrService: "Golpe en fascia delantera",
+      date: "2026-12-30 19:00:00",
+      status: "pendiente",
+      diagnosis: "",
+      quoteAmount: 0,
+      internalNotes: "",
+      photos: [
+        "https://res.cloudinary.com/gswwda6m/image/upload/v1/foto1.jpg",
+        "https://res.cloudinary.com/gswwda6m/image/upload/v1/foto2.jpg",
+      ],
+      createdAt: now,
+      updatedAt: now,
+    })
+  );
+
+  // Reject more than 4 photos
+  await assertFails(
+    aliceDb.collection("solicitudes").doc("FMS-999111").set({
+      userId: ALICE_UID,
+      clientName: "Alice",
+      clientPhone: "4421234567",
+      vehicleInfo: "Nissan Sentra",
+      category: "Mecánica",
+      faultOrService: "Frenos",
+      date: "2026-12-30 19:05:00",
+      status: "pendiente",
+      diagnosis: "",
+      quoteAmount: 0,
+      internalNotes: "",
+      photos: ["1", "2", "3", "4", "5"],
+      createdAt: now,
+      updatedAt: now,
+    })
+  );
+
+  // Cross-user read denied
+  await assertFails(bobDb.collection("solicitudes").doc("FMS-888888").get());
+
+  // Admin quotes with optional blank client fields
+  await assertSucceeds(
+    adminDb.collection("solicitudes").doc("FMS-888888").update({
+      clientName: "",
+      clientPhone: "",
+      vehicleInfo: "",
+      faultOrService: "",
+      diagnosis: "Reparación y pintura de fascia",
+      quoteAmount: 3200,
+      internalNotes: "Requiere 2 días en cabina",
+      status: "cotizado",
+      updatedAt: new Date(Date.now() - 500),
+    })
+  );
+});
+
+

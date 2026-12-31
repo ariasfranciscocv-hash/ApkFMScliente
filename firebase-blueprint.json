@@ -55,82 +55,79 @@
     },
     "Solicitud": {
       "title": "Solicitud de Cotización o Diagnóstico",
-      "description": "Solicitud enviada por el cliente desde la app móvil.",
+      "description": "Solicitud compartida entre FMS Cliente, FMS Taller y la app Web.",
       "type": "object",
       "properties": {
         "userId": {
           "type": "string",
           "description": "UID del usuario autenticado propietario de la solicitud."
         },
-        "folio": {
-          "type": "string",
-          "description": "Folio único igual al ID del documento (p. ej. FMS-123456)."
-        },
-        "tipo": {
-          "type": "string",
-          "enum": ["cotizacion", "diagnostico"],
-          "description": "Tipo de solicitud enviada."
-        },
-        "cliente": {
+        "clientName": {
           "type": "string",
           "description": "Nombre del cliente."
         },
-        "telefono": {
+        "clientPhone": {
           "type": "string",
           "description": "Teléfono de contacto del cliente."
         },
-        "vehiculo": {
+        "vehicleInfo": {
           "type": "string",
-          "description": "Descripción del vehículo seleccionado."
+          "description": "Descripción del vehículo."
         },
-        "items": {
-          "type": "array",
-          "description": "Opcional. Lista acotada (máximo 50) de conceptos para cotización."
-        },
-        "sistemaAfectado": {
+        "category": {
           "type": "string",
-          "description": "Opcional. Sistema afectado en una solicitud de diagnóstico."
+          "description": "Categoría o tipo de solicitud (p. ej. Carrocería, Mecánica, cotizacion, diagnostico)."
         },
-        "cuandoOcurre": {
+        "faultOrService": {
           "type": "string",
-          "description": "Opcional. Cuándo ocurre la falla reportada."
+          "description": "Descripción del servicio o falla reportada."
         },
-        "descripcion": {
-          "type": "string",
-          "description": "Opcional. Descripción libre de la falla."
-        },
-        "diagnostico": {
-          "type": "string",
-          "description": "Opcional. Diagnóstico técnico registrado por el taller al cotizar."
-        },
-        "quoteAmount": {
-          "type": "number",
-          "description": "Opcional. Monto de cotización en MXN registrado por el taller."
-        },
-        "fecha": {
+        "date": {
           "type": "string",
           "description": "Fecha formateada en zona horaria America/Mexico_City."
         },
-        "timestamp": {
-          "type": "integer",
-          "description": "Marca temporal en milisegundos de compatibilidad."
+        "status": {
+          "type": "string",
+          "description": "Estado de la solicitud (p. ej. pendiente, cotizado, completado)."
+        },
+        "diagnosis": {
+          "type": "string",
+          "description": "Diagnóstico técnico registrado por el taller."
+        },
+        "quoteAmount": {
+          "type": "number",
+          "description": "Monto de cotización en MXN."
+        },
+        "internalNotes": {
+          "type": "string",
+          "description": "Notas internas del taller."
+        },
+        "photos": {
+          "type": "array",
+          "description": "Lista de URLs secure_url subidas a Cloudinary (máximo 4)."
         },
         "createdAt": {
           "type": "string",
           "format": "date-time",
-          "description": "Timestamp de creación asignado mediante FieldValue.serverTimestamp()."
+          "description": "Timestamp de creación mediante FieldValue.serverTimestamp()."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Timestamp de última actualización mediante FieldValue.serverTimestamp()."
         }
       },
       "required": [
         "userId",
-        "folio",
-        "tipo",
-        "cliente",
-        "telefono",
-        "vehiculo",
-        "fecha",
-        "timestamp",
-        "createdAt"
+        "clientName",
+        "clientPhone",
+        "vehicleInfo",
+        "category",
+        "faultOrService",
+        "date",
+        "status",
+        "createdAt",
+        "updatedAt"
       ]
     },
     "Configuracion": {
