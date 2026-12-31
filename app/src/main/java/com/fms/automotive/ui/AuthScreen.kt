@@ -160,11 +160,7 @@ fun AuthScreen(
                                     isSigningIn = false
                                     errorMessage = msg
                                 },
-                                scope = scope,
-                                onAuthCancelled = {
-                                    isSigningIn = false
-                                    errorMessage = "Inicio de sesión cancelado. Selecciona una cuenta para continuar."
-                                }
+                                scope = scope
                             )
                         },
                         enabled = !isSigningIn,
